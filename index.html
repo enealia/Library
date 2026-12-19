@@ -154,25 +154,26 @@
     <div class="card table-wrap">
       <table>
         <thead>
-          <th class="select-col" style="display:none; width:42px;">
-            <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti" />
-          </th>
-          <tr>
+          <th>
+            <th class="select-col" style="display:none; width:42px;">
+              <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti" />
+            </th>
             <th data-sort="author">Autore (Nome e Cognome)</th>
             <th data-sort="title">Titolo del libro</th>
-            <th data-sort="is_read" style="width:110px;">Letto</th>
-            <th style="width:120px;">Azioni</th>
-          </tr>
+            <th data-sort="genre" style="width:130px;">Genere</th>
+            <th data-sort="year" style="width:95px;">Anno</th>
+            <th data-sort="is_read" style="width:90px;">Letto</th>
+          </th>
         </thead>
         <tbody id="booksTbody"></tbody>
       </table>
     </div>
   </div>
 
-  <div id="addBookModal" class="modal" aria-hidden="true">
-    <div class="modal-card">
-      <h3>Aggiungi libro</h3>
-      <form id="addBookForm">
+  <div id="addBookModal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal">
+      <h2 style="margin:0; font-size:1.15rem;">Aggiungi libro</h2>
+      <form id="addBookForm" style="display:grid; gap:10px;">
         <label for="bookFirstName">Nome autore</label>
         <input id="bookFirstName" type="text" placeholder="Es. Alessandro" autocomplete="given-name" />
 
@@ -182,12 +183,13 @@
         <label for="bookTitle">Titolo *</label>
         <input id="bookTitle" type="text" placeholder="Es. I Promessi Sposi" required />
 
-        <label for="bookGenre">Genere (facoltativo)</label>
-        <input id="bookGenre" type="text" placeholder="Es. Romanzo, Saggio, Giallo" />
+        <div class="row">
+          <input id="bookGenre" type="text" placeholder="Es. Romanzo, Saggio, Giallo" style="flex:1; min-width:160px;" />
+          <input id="bookYear" type="number" placeholder="Anno" min="1000" max="2100" style="width:110px;" />
+        </div>
 
-        <label for="bookNotes">Note (facoltativo)</label>
         <textarea id="bookNotes" rows="2" placeholder="Voto, prestato a, pagina..."></textarea>
-
+        
         <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
           <input id="bookIsRead" type="checkbox" /> Già letto
         </label>
@@ -409,7 +411,7 @@
   }
   if ($("cancelDeleteModeBtn")) $("cancelDeleteModeBtn").style.display = deleteMode ? "" : "none";
 
-  const colCount = deleteMode ? 5 : 4;
+  const colCount = deleteMode ? 6 : 5;
   const tbody = $("booksTbody");
   tbody.innerHTML = active.map((b) => `
     <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
@@ -420,6 +422,7 @@
         ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${b.notes}</div>` : ""}
       </td>
       <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
+      <td>${b.year ? escapeHtml(String(b.year)) : "-"}</td>
       <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
     </tr>
   `).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
@@ -529,10 +532,70 @@
 
     let syncTimer = null;
     function trySyncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
-const closeAddBookModal = () => {
+function closeAddBookModal() {
   const modal = $("addBookModal");
-  if (modal) modal.classList.remove("open");
-};
+  if (!modal) return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
+$("openAddBookBtn")?.addEventListener("click", () => {
+  $("addBookForm")?.reset();
+  const modal = $("addBookModal");
+  modal?.classList.add("open");
+  modal?.setAttribute("aria-hidden", "false");
+  $("bookFirstName")?.focus();
+});
+
+$("closeAddBookBtn")?.addEventListener("click", closeAddBookModal);
+
+$("addBookModal")?.addEventListener("click", (e) => {
+  if (e.target === $("addBookModal")) closeAddBookModal();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("addBookModal")?.classList.contains("open")) {
+    closeAddBookModal();
+  }
+});
+
+$("addBookForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const author_first = $("bookFirstName").value.trim();
+  const author_last = $("bookLastName").value.trim();
+  const title = $("bookTitle").value.trim();
+  const genre = $("bookGenre").value.trim();
+  const yearVal = $("bookYear").value.trim();
+  const year = yearVal ? Number(yearVal) : null;
+  const notes = $("bookNotes").value.trim();
+  const is_read = $("bookIsRead").checked;
+  const author = [author_first, author_last].filter(Boolean).join(" ");
+
+  if (!author_last || !title) return;
+
+  const now = new Date().toISOString();
+  const book = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `b-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    author,
+    author_first,
+    author_last,
+    title,
+    genre,
+    year,
+    notes,
+    is_read,
+    updated_at: now,
+    deleted_at: null,
+    synced_once: false,
+  };
+
+  state.books.unshift(book);
+  enqueueOp(book, "UPSERT");
+  saveState();
+  closeAddBookModal();
+  render();
+  trySyncSoon();
+});
 
 $("closeAddBookBtn")?.addEventListener("click", closeAddBookModal);
 
@@ -783,16 +846,16 @@ $("addBookForm").addEventListener("submit", (e) => {
       if (selectedForDelete.has(b.id)) {
         b.deleted_at = now;
         b.updated_at = now;
-       state.syncQueue.push({ op_id: crypto.randomUUID(), type: "delete", id: b.id, deleted_at: now, updated_at: now, status: "pending" });
+        enqueueOp(b, "DELETE");
       }
     }
 
       deleteMode = false;
       selectedForDelete.clear();
-      $("selectAllCheckbox").checked = false;
+      if ($("selectAllCheckbox")) $("selectAllCheckbox").checked = false;
       saveState();
       render();
-      syncNow();  
+      trySyncSoon();  
     });
     updateAuthUi();
   </script>
