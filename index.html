@@ -547,7 +547,21 @@
 
     $("authToggleBtn").addEventListener("click", () => { updateAuthUi(); $("authModal").classList.add("open"); });
     $("authCloseBtn").addEventListener("click", () => $("authModal").classList.remove("open"));
-    $("logoutBtn").addEventListener("click", () => { saveSession(null); $("authModal").classList.remove("open"); updateSyncBadge(); });
+    $("logoutBtn").addEventListener("click", () => {
+      const pending = state.syncQueue.filter((o) => o.status === "pending").length;
+      if (pending > 0 && !confirm(`Hai ${pending} modifiche non ancora sincronizzate. Uscendo verranno cancellate da questo dispositivo. Vuoi continuare?`)) {
+      return;
+      }
+
+      saveSession(null);
+      state = { books: [], syncQueue: [], lastSyncedAt: null };
+      highlightedId = null;
+      localStorage.removeItem(STORAGE_KEY);
+      saveState();
+      render();
+      $("authModal").classList.remove("open");
+      updateSyncBadge();
+    });
     $("loginSubmitBtn").addEventListener("click", async () => {
       try {
         const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
