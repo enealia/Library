@@ -136,6 +136,14 @@
         <option value="read">Letti</option>
         <option value="unread">Non letti</option>
       </select>
+      <select id="sortSelect" aria-label="Ordina libri">
+        <option value="surname-asc">Cognome autore (A–Z)</option>
+        <option value="surname-desc">Cognome autore (Z–A)</option>
+        <option value="title-asc">Titolo (A–Z)</option>
+        <option value="title-desc">Titolo (Z–A)</option>
+        <option value="read-asc">Non letti prima</option>
+        <option value="read-desc">Letti prima</option>
+      </select>
       <button type="button" id="exportJsonBtn">Esporta JSON</button>
       <label class="badge" style="cursor:pointer;">
         Importa JSON
@@ -207,6 +215,11 @@
     const escapeHtml = (s = "") =>
       String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
+    const getSurname = (author = "") => {
+      const parts = String(author).trim().split(/\s+/);
+      return parts.length > 0 ? parts[parts.length - 1] : "";
+    };
+    
     function loadState() {
       try {
         const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
@@ -311,9 +324,21 @@
         if (q && !b.author.toLowerCase().includes(q) && !b.title.toLowerCase().includes(q)) return false;
         return true;
       });
-      active.sort((a, b) => {
-        if (sortKey === "is_read") return (Number(a.is_read) - Number(b.is_read)) * sortDir;
-        return String(a[sortKey]).localeCompare(String(b[sortKey]), "it", { sensitivity: "base" }) * sortDir;
+      const sortMode = $("sortSelect") ? $("sortSelect").value : "surname-asc";
+        active.sort((a, b) => {
+          if (sortMode === "surname-asc" || sortMode === "surname-desc") {
+          const dir = sortMode === "surname-asc" ? 1 : -1;
+          const cmpSurname = getSurname(a.author).localeCompare(getSurname(b.author), "it", { sensitivity: "base" });
+          if (cmpSurname !== 0) return cmpSurname * dir;
+          return String(a.author).localeCompare(String(b.author), "it", { sensitivity: "base" }) * dir;
+        }
+        if (sortMode === "title-asc" || sortMode === "title-desc") {
+          const dir = sortMode === "title-asc" ? 1 : -1;
+          return String(a.title).localeCompare(String(b.title), "it", { sensitivity: "base" }) * dir;
+        }
+        if (sortMode === "read-asc") return Number(a.is_read) - Number(b.is_read);
+        if (sortMode === "read-desc") return Number(b.is_read) - Number(a.is_read);
+        return 0;
       });
 
       const totalActive = state.books.filter((b) => !b.deleted_at).length;
@@ -427,6 +452,7 @@
         }
         state.books = Array.from(map.values());
         state.lastSyncedAt = new Date().toISOString();
+        if (state.syncQueue.every((o) => o.status !== "conflict")) hideBanner();
       }
       saveState();
       render();
@@ -444,6 +470,7 @@
     $("searchInput").addEventListener("input", render);
     $("searchBtn").addEventListener("click", render);
     $("statusFilter").addEventListener("change", render);
+    $("sortSelect")?.addEventListener("change", render);
 
     document.querySelectorAll("th[data-sort]").forEach((th) => {
       th.addEventListener("click", () => {
@@ -572,6 +599,7 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error_description || data.msg || "Accesso fallito");
         saveSession({ access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at, user: data.user });
+        hideBanner();
         $("authModal").classList.remove("open");
         syncNow();
       } catch (err) { $("authStatus").textContent = err.message; }
