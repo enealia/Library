@@ -193,7 +193,7 @@
         </label>
 
         <div class="row" style="justify-content:flex-end; margin-top:12px;">
-          <button id="closeAddBookBtn" type="button">Annulla</button>
+          <button id="closeAddBookBtn" type="button" onclick="document.getElementById('addBookModal').classList.remove('open')">Annulla</button>
           <button type="submit" class="primary">Salva libro</button>
         </div>
       </form>
@@ -529,7 +529,20 @@
 
     let syncTimer = null;
     function trySyncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
+const closeAddBookModal = () => {
+  const modal = $("addBookModal");
+  if (modal) modal.classList.remove("open");
+};
 
+$("closeAddBookBtn")?.addEventListener("click", closeAddBookModal);
+
+$("addBookModal")?.addEventListener("click", (e) => {
+  if (e.target.id === "addBookModal") closeAddBookModal();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeAddBookModal();
+});
     $("addForm").addEventListener("submit", (e) => {
       e.preventDefault();
       addBook($("authorInput").value, $("titleInput").value, $("readInput").checked);
@@ -783,5 +796,6 @@ $("addBookForm").addEventListener("submit", (e) => {
     });
     updateAuthUi();
   </script>
+
 </body>
 </html>
