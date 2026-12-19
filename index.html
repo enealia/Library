@@ -121,10 +121,12 @@
     </div>
 
     <form class="card row" id="addForm">
-      <input type="text" id="authorInput" placeholder="Nome e cognome autore" required style="flex:1; min-width:190px;" />
-      <input type="text" id="titleInput" placeholder="Titolo del libro" required style="flex:1.4; min-width:220px;" />
-      <label class="row muted"><input type="checkbox" id="readInput" /> Letto</label>
-      <button type="submit" class="primary">Inserisci</button>
+      <button id="openAddBookBtn" type="button" class="primary">+ Aggiungi libro</button>
+      <button id="toggleDeleteModeBtn" type="button">Seleziona per rimuovere</button>
+      <button id="confirmDeleteSelectedBtn" type="button" class="danger" style="display:none;">
+        Conferma eliminazione (0)
+      </button>
+      <button id="cancelDeleteModeBtn" type="button" style="display:none;">Annulla</button>    
     </form>
 
     <div class="card row">
@@ -141,8 +143,6 @@
         <option value="surname-desc">Cognome autore (Z–A)</option>
         <option value="title-asc">Titolo (A–Z)</option>
         <option value="title-desc">Titolo (Z–A)</option>
-        <option value="read-asc">Non letti prima</option>
-        <option value="read-desc">Letti prima</option>
       </select>
       <button type="button" id="exportJsonBtn">Esporta JSON</button>
       <label class="badge" style="cursor:pointer;">
@@ -154,6 +154,9 @@
     <div class="card table-wrap">
       <table>
         <thead>
+          <th class="select-col" style="display:none; width:42px;">
+            <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti" />
+          </th>
           <tr>
             <th data-sort="author">Autore (Nome e Cognome)</th>
             <th data-sort="title">Titolo del libro</th>
@@ -163,6 +166,37 @@
         </thead>
         <tbody id="booksTbody"></tbody>
       </table>
+    </div>
+  </div>
+
+  <div id="addBookModal" class="modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3>Aggiungi libro</h3>
+      <form id="addBookForm">
+        <label for="bookFirstName">Nome autore</label>
+        <input id="bookFirstName" type="text" placeholder="Es. Alessandro" autocomplete="given-name" />
+
+        <label for="bookLastName">Cognome autore *</label>
+        <input id="bookLastName" type="text" placeholder="Es. Manzoni" required autocomplete="family-name" />
+
+        <label for="bookTitle">Titolo *</label>
+        <input id="bookTitle" type="text" placeholder="Es. I Promessi Sposi" required />
+
+        <label for="bookGenre">Genere (facoltativo)</label>
+        <input id="bookGenre" type="text" placeholder="Es. Romanzo, Saggio, Giallo" />
+
+        <label for="bookNotes">Note (facoltativo)</label>
+        <textarea id="bookNotes" rows="2" placeholder="Voto, prestato a, pagina..."></textarea>
+
+        <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+          <input id="bookIsRead" type="checkbox" /> Già letto
+        </label>
+
+        <div class="row" style="justify-content:flex-end; margin-top:12px;">
+          <button id="closeAddBookBtn" type="button">Annulla</button>
+          <button type="submit" class="primary">Salva libro</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -215,9 +249,19 @@
     const escapeHtml = (s = "") =>
       String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
-    const getSurname = (author = "") => {
-      const parts = String(author).trim().split(/\s+/);
+    const getSurname = (book) => {
+      if (book.author_last && String(book.author_last).trim()) {
+        return String(book.author_last).trim();
+      }
+      const parts = String(book.author || "").trim().split(/\s+/);
       return parts.length > 0 ? parts[parts.length - 1] : "";
+    };
+
+    const formatAuthor = (book) => {
+      const first = String(book.author_first || "").trim();
+      const last = String(book.author_last || "").trim();
+      if (last || first) return [first, last].filter(Boolean).join(" ");
+      return String(book.author || "").trim();
     };
     
     function loadState() {
@@ -235,6 +279,8 @@
     let state = loadState();
     let sortKey = "author";
     let sortDir = 1;
+    let deleteMode = false;
+    const selectedForDelete = new Set();
     let highlightedId = null;
 
     const $ = (id) => document.getElementById(id);
@@ -315,46 +361,69 @@
     }
 
     function render() {
-      const q = $("searchInput").value.trim().toLowerCase();
-      const filter = $("statusFilter").value;
-      const active = state.books.filter((b) => {
-        if (b.deleted_at) return false;
-        if (filter === "read" && !b.is_read) return false;
-        if (filter === "unread" && b.is_read) return false;
-        if (q && !b.author.toLowerCase().includes(q) && !b.title.toLowerCase().includes(q)) return false;
-        return true;
-      });
-      const sortMode = $("sortSelect") ? $("sortSelect").value : "surname-asc";
-        active.sort((a, b) => {
-          if (sortMode === "surname-asc" || sortMode === "surname-desc") {
-          const dir = sortMode === "surname-asc" ? 1 : -1;
-          const cmpSurname = getSurname(a.author).localeCompare(getSurname(b.author), "it", { sensitivity: "base" });
-          if (cmpSurname !== 0) return cmpSurname * dir;
-          return String(a.author).localeCompare(String(b.author), "it", { sensitivity: "base" }) * dir;
-        }
-        if (sortMode === "title-asc" || sortMode === "title-desc") {
-          const dir = sortMode === "title-asc" ? 1 : -1;
-          return String(a.title).localeCompare(String(b.title), "it", { sensitivity: "base" }) * dir;
-        }
-        if (sortMode === "read-asc") return Number(a.is_read) - Number(b.is_read);
-        if (sortMode === "read-desc") return Number(b.is_read) - Number(a.is_read);
-        return 0;
-      });
+  const q = $("searchInput").value.trim().toLowerCase();
+  const filter = $("statusFilter").value;
+  const active = state.books.filter((b) => {
+    if (b.deleted_at) return false;
+    if (filter === "read" && !b.is_read) return false;
+    if (filter === "unread" && b.is_read) return false;
+    if (
+      q &&
+      !String(b.author || "").toLowerCase().includes(q) &&
+      !String(b.title || "").toLowerCase().includes(q) &&
+      !String(b.genre || "").toLowerCase().includes(q)
+    ) return false;
+    return true;
+  });
 
-      const totalActive = state.books.filter((b) => !b.deleted_at).length;
-      const totalRead = state.books.filter((b) => !b.deleted_at && b.is_read).length;
-      $("statsText").textContent = `${totalActive} libri totali · ${totalRead} letti · ${active.length} visibili`;
-
-      const tbody = $("booksTbody");
-      tbody.innerHTML = active.map((b) => `
-        <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
-          <td class="editable" data-field="author">${highlightMatch(b.author, q)}</td>
-          <td class="editable" data-field="title">${highlightMatch(b.title, q)}</td>
-          <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
-          <td><button type="button" class="danger del-btn">Rimuovi</button></td>
-        </tr>
-      `).join("") || `<tr><td colspan="4" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+  const sortMode = $("sortSelect") ? $("sortSelect").value : "surname-asc";
+  active.sort((a, b) => {
+    if (sortMode === "surname-asc" || sortMode === "surname-desc") {
+      const dir = sortMode === "surname-asc" ? 1 : -1;
+      const cmpSurname = getSurname(a).localeCompare(getSurname(b), "it", { sensitivity: "base" });
+      if (cmpSurname !== 0) return cmpSurname * dir;
+      return formatAuthor(a).localeCompare(formatAuthor(b), "it", { sensitivity: "base" }) * dir;
     }
+    if (sortMode === "title-asc" || sortMode === "title-desc") {
+      const dir = sortMode === "title-asc" ? 1 : -1;
+      return String(a.title || "").localeCompare(String(b.title || ""), "it", { sensitivity: "base" }) * dir;
+    }
+    if (sortMode === "read-asc") return Number(a.is_read) - Number(b.is_read);
+    if (sortMode === "read-desc") return Number(b.is_read) - Number(a.is_read);
+    return 0;
+  });
+
+  const totalActive = state.books.filter((b) => !b.deleted_at).length;
+  const totalRead = state.books.filter((b) => !b.deleted_at && b.is_read).length;
+  $("statsText").textContent = `${totalActive} libri totali · ${totalRead} letti · ${active.length} visibili`;
+
+  // Visibilità colonna selezione e pulsanti in alto
+  document.querySelectorAll(".select-col").forEach((el) => {
+    el.style.display = deleteMode ? "" : "none";
+  });
+  if ($("toggleDeleteModeBtn")) $("toggleDeleteModeBtn").style.display = deleteMode ? "none" : "";
+  if ($("confirmDeleteSelectedBtn")) {
+    $("confirmDeleteSelectedBtn").style.display = deleteMode ? "" : "none";
+    $("confirmDeleteSelectedBtn").textContent = `Conferma eliminazione (${selectedForDelete.size})`;
+    $("confirmDeleteSelectedBtn").disabled = selectedForDelete.size === 0;
+  }
+  if ($("cancelDeleteModeBtn")) $("cancelDeleteModeBtn").style.display = deleteMode ? "" : "none";
+
+  const colCount = deleteMode ? 5 : 4;
+  const tbody = $("booksTbody");
+  tbody.innerHTML = active.map((b) => `
+    <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
+      ${deleteMode ? `<td class="select-col"><input type="checkbox" class="select-delete" ${selectedForDelete.has(b.id) ? "checked" : ""} aria-label="Seleziona per rimuovere" /></td>` : ""}
+      <td class="editable" data-field="author">${highlightMatch(formatAuthor(b), q)}</td>
+      <td class="editable" data-field="title">
+        ${highlightMatch(b.title || "", q)}
+        ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${b.notes}</div>` : ""}
+      </td>
+      <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
+      <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
+    </tr>
+  `).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+  }
 
     function loadSession() {
       try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
@@ -472,14 +541,14 @@
     $("statusFilter").addEventListener("change", render);
     $("sortSelect")?.addEventListener("change", render);
 
-    document.querySelectorAll("th[data-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const k = th.dataset.sort;
-        sortDir = sortKey === k ? -sortDir : 1;
-        sortKey = k;
-        render();
-      });
+    document.querySelectorAll(".select-col").forEach((el) => {
+      el.style.display = deleteMode ? "" : "none";
     });
+    $("toggleDeleteModeBtn").style.display = deleteMode ? "none" : "";
+    $("confirmDeleteSelectedBtn").style.display = deleteMode ? "" : "none";
+    $("cancelDeleteModeBtn").style.display = deleteMode ? "" : "none";
+    $("confirmDeleteSelectedBtn").textContent = `Conferma eliminazione (${selectedForDelete.size})`;
+    $("confirmDeleteSelectedBtn").disabled = selectedForDelete.size === 0;
 
     $("booksTbody").addEventListener("change", (e) => {
       if (!e.target.classList.contains("toggle-read")) return;
@@ -619,9 +688,100 @@
       });
     }
 
-    updateAuthUi();
+    // Apertura / chiusura pop-up inserimento
+$("openAddBookBtn").addEventListener("click", () => {
+  $("addBookForm").reset();
+  $("addBookModal").classList.add("open");
+  $("bookFirstName").focus();
+});
+
+$("closeAddBookBtn").addEventListener("click", () => {
+  $("addBookModal").classList.remove("open");
+});
+
+// Salvataggio nuovo libro dal pop-up
+$("addBookForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const author_first = $("bookFirstName").value.trim();
+  const author_last = $("bookLastName").value.trim();
+  const title = $("bookTitle").value.trim();
+  const genre = $("bookGenre").value.trim();
+  const notes = $("bookNotes").value.trim();
+  const is_read = $("bookIsRead").checked;
+  const author = [author_first, author_last].filter(Boolean).join(" ");
+
+  if (!author_last || !title) return;
+
+    const now = new Date().toISOString();
+    const norm_key = `${title.toLowerCase()}|${author.toLowerCase()}`;
+    const book = {
+      id: crypto.randomUUID(),
+      author,
+      author_first,
+      author_last,
+      title,
+      genre,
+      notes,
+      is_read,
+      norm_key,
+      updated_at: now,
+      deleted_at: null,
+      synced_once: false,
+    };
+
+    state.books.push(book);
+    state.syncQueue.push({ op_id: crypto.randomUUID(), type: "upsert", book, status: "pending" });
+    saveState();
+    $("addBookModal").classList.remove("open");
     render();
-    syncNow();
+    syncNow();  
+  });
+
+  // Modalità rimozione multipla
+  $("toggleDeleteModeBtn").addEventListener("click", () => {
+    deleteMode = true;
+    selectedForDelete.clear();
+    render();
+  });
+
+  $("cancelDeleteModeBtn").addEventListener("click", () => {
+    deleteMode = false;
+    selectedForDelete.clear();
+    $("selectAllCheckbox").checked = false;
+    render();
+  });
+
+  $("selectAllCheckbox").addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    selectedForDelete.clear();
+    if (checked) {
+     state.books.filter((b) => !b.deleted_at).forEach((b) => selectedForDelete.add(b.id));
+    }
+    render();
+  });
+
+  $("confirmDeleteSelectedBtn").addEventListener("click", () => {
+    if (selectedForDelete.size === 0) return;
+    const ok = confirm(`Vuoi rimuovere definitivamente ${selectedForDelete.size} libr${selectedForDelete.size === 1 ? "o" : "i"}?`);
+    if (!ok) return;
+
+    const now = new Date().toISOString();
+    for (const b of state.books) {
+      if (selectedForDelete.has(b.id)) {
+        b.deleted_at = now;
+        b.updated_at = now;
+       state.syncQueue.push({ op_id: crypto.randomUUID(), type: "delete", id: b.id, deleted_at: now, updated_at: now, status: "pending" });
+      }
+    }
+
+      deleteMode = false;
+      selectedForDelete.clear();
+      $("selectAllCheckbox").checked = false;
+      saveState();
+      render();
+      syncNow();  
+    });
+    updateAuthUi();
   </script>
 </body>
 </html>
