@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>La Mia Libreria Digitale</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#4f6d5a" />
+  <style>
+    :root {
+      --bg: #f6f7f5;
+      --surface: #ffffff;
+      --border: #d7ddd6;
+      --text: #1f2923;
+      --muted: #5c6b62;
+      --accent: #4f6d5a;
+      --accent-hover: #3f5848;
+      --read-row: #e5f1e8;
+      --warn-bg: #fff7e6;
+      --warn-border: #e2b857;
+      --danger: #b43b3b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .app { max-width: 1120px; margin: 0 auto; display: grid; gap: 12px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    header.top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, button {
+      font: inherit;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+    }
+    input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger { color: var(--danger); border-color: #e6b8b8; background: #fff8f8; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #eef2ef;
+      border: 1px solid var(--border);
+    }
+    .badge.ok { background: var(--read-row); border-color: #b7d4be; color: #244731; }
+    .badge.warn { background: var(--warn-bg); border-color: var(--warn-border); color: #6e4e08; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; min-width: 680px; }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid #edf0ed;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th:last-child, td:last-child { border-right: none; }
+    th { background: #f2f5f2; font-size: 0.88rem; cursor: pointer; user-select: none; }
+    tr.is-read { background: var(--read-row); }
+    tr.highlight { outline: 2px solid var(--accent); background: #fffbe6; }
+    mark { background: #ffe484; padding: 0 2px; border-radius: 2px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 12px; max-width: 520px; width: 100%;
+      padding: 18px; display: grid; gap: 12px; border: 1px solid var(--border);
+    }
+    .banner {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--warn-border);
+      background: var(--warn-bg); display: none; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .banner.show { display: flex; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <header class="top">
+        <div>
+          <h1>La Mia Libreria Digitale</h1>
+          <div class="muted" id="statsText">0 libri</div>
+        </div>
+        <div class="row">
+          <span class="badge" id="syncBadge">Locale</span>
+          <button type="button" id="syncBtn">Sincronizza</button>
+          <button type="button" id="authToggleBtn">Login Cloud</button>
+          <button type="button" id="updateSwBtn" style="display:none;">Aggiorna app</button>
+        </div>
+      </header>
+    </div>
+
+    <div class="banner" id="alertBanner">
+      <span id="alertText"></span>
+      <div class="row" id="alertActions"></div>
+    </div>
+
+    <form class="card row" id="addForm">
+      <input type="text" id="authorInput" placeholder="Nome e cognome autore" required style="flex:1; min-width:190px;" />
+      <input type="text" id="titleInput" placeholder="Titolo del libro" required style="flex:1.4; min-width:220px;" />
+      <label class="row muted"><input type="checkbox" id="readInput" /> Letto</label>
+      <button type="submit" class="primary">Inserisci</button>
+    </form>
+
+    <div class="card row">
+      <input type="search" id="searchInput" placeholder="Barra di ricerca (autore o titolo)..." style="flex:1; min-width:200px;" />
+      <button type="button" id="searchBtn">Cerca</button>
+      <button type="button" id="replaceOpenBtn">Trova e sostituisci</button>
+      <select id="statusFilter" aria-label="Filtro stato lettura">
+        <option value="all">Tutti</option>
+        <option value="read">Letti</option>
+        <option value="unread">Non letti</option>
+      </select>
+      <button type="button" id="exportJsonBtn">Esporta JSON</button>
+      <label class="badge" style="cursor:pointer;">
+        Importa JSON
+        <input type="file" id="importJsonInput" accept="application/json" hidden />
+      </label>
+    </div>
+
+    <div class="card table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="author">Autore (Nome e Cognome)</th>
+            <th data-sort="title">Titolo del libro</th>
+            <th data-sort="is_read" style="width:110px;">Letto</th>
+            <th style="width:120px;">Azioni</th>
+          </tr>
+        </thead>
+        <tbody id="booksTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Modale Trova e Sostituisci -->
+  <div class="modal-backdrop" id="replaceModal">
+    <div class="modal">
+      <h2 style="margin:0; font-size:1.15rem;">Trova e sostituisci</h2>
+      <input type="text" id="findText" placeholder="Testo da trovare" />
+      <input type="text" id="replaceText" placeholder="Testo sostitutivo" />
+      <select id="replaceScope">
+        <option value="both">Autore e Titolo</option>
+        <option value="author">Solo Autore</option>
+        <option value="title">Solo Titolo</option>
+      </select>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" id="replaceCancelBtn">Annulla</button>
+        <button type="button" class="primary" id="replaceApplyBtn">Sostituisci tutto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Login Supabase -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal">
+      <h2 style="margin:0; font-size:1.15rem;">Accesso Cloud (Supabase)</h2>
+      <input type="email" id="authEmail" placeholder="Email" autocomplete="username" />
+      <input type="password" id="authPassword" placeholder="Password" autocomplete="current-password" />
+      <div class="muted" id="authStatus">Non connesso</div>
+      <div class="row" style="justify-content:space-between;">
+        <button type="button" class="danger" id="logoutBtn">Esci</button>
+        <div class="row">
+          <button type="button" id="authCloseBtn">Chiudi</button>
+          <button type="button" class="primary" id="loginSubmitBtn">Accedi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const STORAGE_KEY = "libreria_digitale_state_v1";
+    const SESSION_KEY = "libreria_supabase_session_v1";
+    const SUPABASE_URL = "https://auceumgniypfzxujhtss.supabase.co";
+    const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1`;
+    const SUPABASE_KEY = "sb_publishable_9huUVLz-eaFgsdQG9of3UA_OW_PAsFu";
+
+    const normalizeText = (s = "") =>
+      String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    const buildNormKey = (author, title) => `${normalizeText(author)}::${normalizeText(title)}`;
+    const escapeHtml = (s = "") =>
+      String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+    function loadState() {
+      try {
+        const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        return {
+          books: Array.isArray(d.books) ? d.books : [],
+          syncQueue: Array.isArray(d.syncQueue) ? d.syncQueue : [],
+          lastSyncedAt: d.lastSyncedAt || null
+        };
+      } catch { return { books: [], syncQueue: [], lastSyncedAt: null }; }
+    }
+    function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); updateSyncBadge(); }
+
+    let state = loadState();
+    let sortKey = "author";
+    let sortDir = 1;
+    let highlightedId = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showBanner(msg, buttons = []) {
+      $("alertText").textContent = msg;
+      const box = $("alertActions");
+      box.innerHTML = "";
+      buttons.forEach(({ label, onClick }) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.addEventListener("click", () => { hideBanner(); onClick(); });
+        box.appendChild(b);
+      });
+      $("alertBanner").classList.add("show");
+    }
+    function hideBanner() { $("alertBanner").classList.remove("show"); }
+
+    function enqueueOp(book, type) {
+      const now = new Date().toISOString();
+      const op = {
+        op_id: crypto.randomUUID ? crypto.randomUUID() : `op-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        book_id: book.id,
+        type,
+        payload: {
+          id: book.id, author: book.author, title: book.title,
+          is_read: Boolean(book.is_read), updated_at: book.updated_at,
+          deleted_at: book.deleted_at || null
+        },
+        status: "pending", attempts: 0
+      };
+      const idx = state.syncQueue.findIndex((o) => o.book_id === book.id);
+      if (idx >= 0) {
+        const prev = state.syncQueue[idx];
+        if (prev.type === "UPSERT" && type === "DELETE" && !book.synced_once) {
+          state.syncQueue.splice(idx, 1);
+          return;
+        }
+        state.syncQueue[idx] = op;
+      } else state.syncQueue.push(op);
+    }
+
+    function findDuplicate(author, title, ignoreId = null) {
+      const key = buildNormKey(author, title);
+      return state.books.find((b) => !b.deleted_at && b.id !== ignoreId && buildNormKey(b.author, b.title) === key) || null;
+    }
+
+    function addBook(author, title, is_read, allowDuplicate = false) {
+      const a = author.trim(), t = title.trim();
+      if (!a || !t) return;
+      const dup = findDuplicate(a, t);
+      if (dup && !allowDuplicate) {
+        showBanner(`Libro già presente: "${dup.title}" (${dup.is_read ? "Letto" : "Non letto"}).`, [
+          { label: "Evidenzia", onClick: () => { highlightedId = dup.id; render(); } },
+          { label: "Inserisci comunque", onClick: () => addBook(a, t, is_read, true) }
+        ]);
+        return;
+      }
+      const now = new Date().toISOString();
+      const book = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `b-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        author: a, title: t, is_read: Boolean(is_read),
+        updated_at: now, deleted_at: null, synced_once: false
+      };
+      state.books.unshift(book);
+      enqueueOp(book, "UPSERT");
+      saveState();
+      render();
+      trySyncSoon();
+    }
+
+    function highlightMatch(text, query) {
+      const safe = escapeHtml(text);
+      if (!query) return safe;
+      const q = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return safe.replace(new RegExp(`(${q})`, "gi"), "<mark>$1</mark>");
+    }
+
+    function render() {
+      const q = $("searchInput").value.trim().toLowerCase();
+      const filter = $("statusFilter").value;
+      const active = state.books.filter((b) => {
+        if (b.deleted_at) return false;
+        if (filter === "read" && !b.is_read) return false;
+        if (filter === "unread" && b.is_read) return false;
+        if (q && !b.author.toLowerCase().includes(q) && !b.title.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      active.sort((a, b) => {
+        if (sortKey === "is_read") return (Number(a.is_read) - Number(b.is_read)) * sortDir;
+        return String(a[sortKey]).localeCompare(String(b[sortKey]), "it", { sensitivity: "base" }) * sortDir;
+      });
+
+      const totalActive = state.books.filter((b) => !b.deleted_at).length;
+      const totalRead = state.books.filter((b) => !b.deleted_at && b.is_read).length;
+      $("statsText").textContent = `${totalActive} libri totali · ${totalRead} letti · ${active.length} visibili`;
+
+      const tbody = $("booksTbody");
+      tbody.innerHTML = active.map((b) => `
+        <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
+          <td class="editable" data-field="author">${highlightMatch(b.author, q)}</td>
+          <td class="editable" data-field="title">${highlightMatch(b.title, q)}</td>
+          <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
+          <td><button type="button" class="danger del-btn">Rimuovi</button></td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+    }
+
+    function loadSession() {
+      try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
+    }
+    function saveSession(s) {
+      if (!s) localStorage.removeItem(SESSION_KEY);
+      else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      updateAuthUi();
+    }
+    function updateAuthUi() {
+      const s = loadSession();
+      $("authToggleBtn").textContent = s?.user?.email ? s.user.email : "Login Cloud";
+      $("authStatus").textContent = s?.user?.email ? `Connesso come ${s.user.email}` : "Non connesso";
+    }
+    function updateSyncBadge() {
+      const pending = state.syncQueue.filter((o) => o.status === "pending").length;
+      const conflicts = state.syncQueue.filter((o) => o.status === "conflict").length;
+      const badge = $("syncBadge");
+      badge.className = "badge";
+      if (!navigator.onLine) { badge.textContent = `Offline (${pending})`; badge.classList.add("warn"); }
+      else if (conflicts > 0) { badge.textContent = `Conflitti (${conflicts})`; badge.classList.add("warn"); }
+      else if (pending > 0) { badge.textContent = `In attesa (${pending})`; badge.classList.add("warn"); }
+      else { badge.textContent = loadSession() ? "Sincronizzato" : "Solo locale"; if (loadSession()) badge.classList.add("ok"); }
+    }
+
+    async function refreshSession() {
+      const s = loadSession();
+      if (!s?.refresh_token) return null;
+      const now = Math.floor(Date.now() / 1000);
+      if (s.expires_at && s.expires_at - now > 60) return s;
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+        body: JSON.stringify({ refresh_token: s.refresh_token })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const next = { access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at, user: data.user || s.user };
+      saveSession(next);
+      return next;
+    }
+
+    async function syncNow() {
+      updateSyncBadge();
+      if (!navigator.onLine) return;
+      const session = await refreshSession();
+      if (!session?.access_token) { updateSyncBadge(); return; }
+
+      const headers = {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json"
+      };
+      const remaining = [];
+      for (const op of state.syncQueue) {
+        if (op.status !== "pending") { remaining.push(op); continue; }
+        const row = { ...op.payload, user_id: session.user?.id, deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null };
+        try {
+          const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
+            method: "POST",
+            headers: { ...headers, Prefer: "resolution=merge-duplicates,return=representation" },
+            body: JSON.stringify(row)
+          });
+          if (res.status === 401 || res.status === 403) {
+            saveSession(null);
+            showBanner("Sessione scaduta: effettua di nuovo il login cloud.");
+            remaining.push({ ...op, status: "pending" });
+            break;
+          }
+          if (res.status === 409) {
+            remaining.push({ ...op, status: "conflict" });
+            showBanner("Conflitto duplicato rilevato sul server su uno o più libri.");
+            continue;
+          }
+          if (!res.ok) { remaining.push({ ...op, attempts: (op.attempts || 0) + 1 }); continue; }
+          const [saved] = await res.json().catch(() => [null]);
+          const local = state.books.find((b) => b.id === op.book_id);
+          if (local && saved?.updated_at) { local.updated_at = saved.updated_at; local.synced_once = true; }
+        } catch { remaining.push({ ...op, attempts: (op.attempts || 0) + 1 }); }
+      }
+      state.syncQueue = remaining;
+
+      const pullUrl = state.lastSyncedAt
+        ? `${SUPABASE_REST_URL}/books?updated_at=gt.${encodeURIComponent(state.lastSyncedAt)}&order=updated_at.asc`
+        : `${SUPABASE_REST_URL}/books?order=updated_at.asc`;
+      const pullRes = await fetch(pullUrl, { headers });
+      if (pullRes.ok) {
+        const remote = await pullRes.json();
+        const map = new Map(state.books.map((b) => [b.id, b]));
+        for (const r of remote) {
+          const loc = map.get(r.id);
+          if (!loc || Date.parse(r.updated_at || 0) >= Date.parse(loc.updated_at || 0)) {
+            map.set(r.id, { ...loc, ...r, synced_once: true });
+          }
+        }
+        state.books = Array.from(map.values());
+        state.lastSyncedAt = new Date().toISOString();
+      }
+      saveState();
+      render();
+    }
+
+    let syncTimer = null;
+    function trySyncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
+
+    $("addForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      addBook($("authorInput").value, $("titleInput").value, $("readInput").checked);
+      $("authorInput").value = ""; $("titleInput").value = ""; $("readInput").checked = false;
+    });
+
+    $("searchInput").addEventListener("input", render);
+    $("searchBtn").addEventListener("click", render);
+    $("statusFilter").addEventListener("change", render);
+
+    document.querySelectorAll("th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        sortDir = sortKey === k ? -sortDir : 1;
+        sortKey = k;
+        render();
+      });
+    });
+
+    $("booksTbody").addEventListener("change", (e) => {
+      if (!e.target.classList.contains("toggle-read")) return;
+      const id = e.target.closest("tr").dataset.id;
+      const b = state.books.find((x) => x.id === id);
+      if (!b) return;
+      b.is_read = e.target.checked;
+      b.updated_at = new Date().toISOString();
+      enqueueOp(b, "UPSERT");
+      saveState(); render(); trySyncSoon();
+    });
+
+    $("booksTbody").addEventListener("click", (e) => {
+      if (!e.target.classList.contains("del-btn")) return;
+      const id = e.target.closest("tr").dataset.id;
+      const b = state.books.find((x) => x.id === id);
+      if (!b) return;
+      const now = new Date().toISOString();
+      b.deleted_at = now; b.updated_at = now;
+      enqueueOp(b, "DELETE");
+      saveState(); render(); trySyncSoon();
+    });
+
+    $("booksTbody").addEventListener("dblclick", (e) => {
+      const td = e.target.closest("td.editable");
+      if (!td) return;
+      const id = td.closest("tr").dataset.id;
+      const field = td.dataset.field;
+      const b = state.books.find((x) => x.id === id);
+      if (!b) return;
+      const next = prompt(`Modifica ${field === "author" ? "autore" : "titolo"}:`, b[field]);
+      if (next === null || !next.trim()) return;
+      const nextAuthor = field === "author" ? next.trim() : b.author;
+      const nextTitle = field === "title" ? next.trim() : b.title;
+      if (findDuplicate(nextAuthor, nextTitle, b.id)) {
+        showBanner("Modifica bloccata: esiste già un altro libro con stesso autore e titolo.");
+        return;
+      }
+      b.author = nextAuthor; b.title = nextTitle; b.updated_at = new Date().toISOString();
+      enqueueOp(b, "UPSERT");
+      saveState(); render(); trySyncSoon();
+    });
+
+    $("replaceOpenBtn").addEventListener("click", () => $("replaceModal").classList.add("open"));
+    $("replaceCancelBtn").addEventListener("click", () => $("replaceModal").classList.remove("open"));
+    $("replaceApplyBtn").addEventListener("click", () => {
+      const find = $("findText").value, repl = $("replaceText").value, scope = $("replaceScope").value;
+      if (!find) return;
+      let count = 0, skipped = 0;
+      const now = new Date().toISOString();
+      for (const b of state.books) {
+        if (b.deleted_at) continue;
+        const a = (scope === "author" || scope === "both") ? b.author.split(find).join(repl).trim() : b.author;
+        const t = (scope === "title" || scope === "both") ? b.title.split(find).join(repl).trim() : b.title;
+        if (a === b.author && t === b.title) continue;
+        if (findDuplicate(a, t, b.id)) { skipped++; continue; }
+        b.author = a; b.title = t; b.updated_at = now;
+        enqueueOp(b, "UPSERT"); count++;
+      }
+      saveState(); render(); trySyncSoon();
+      $("replaceModal").classList.remove("open");
+      if (skipped) showBanner(`Sostituzioni: ${count}. Saltate ${skipped} per duplicato.`);
+    });
+
+    $("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `libreria-backup-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+    });
+
+    $("importJsonInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const list = Array.isArray(parsed) ? parsed : parsed.books;
+        if (!Array.isArray(list)) throw new Error("Formato non valido");
+        let added = 0;
+        for (const item of list) {
+          if (!item?.author || !item?.title || item.deleted_at) continue;
+          if (!findDuplicate(item.author, item.title)) {
+            addBook(item.author, item.title, Boolean(item.is_read), true);
+            added++;
+          }
+        }
+        showBanner(`Importazione completata: ${added} nuovi libri aggiunti.`);
+      } catch { showBanner("File JSON non valido."); }
+      e.target.value = "";
+    });
+
+    $("authToggleBtn").addEventListener("click", () => { updateAuthUi(); $("authModal").classList.add("open"); });
+    $("authCloseBtn").addEventListener("click", () => $("authModal").classList.remove("open"));
+    $("logoutBtn").addEventListener("click", () => { saveSession(null); $("authModal").classList.remove("open"); updateSyncBadge(); });
+    $("loginSubmitBtn").addEventListener("click", async () => {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+          body: JSON.stringify({ email: $("authEmail").value.trim(), password: $("authPassword").value })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error_description || data.msg || "Accesso fallito");
+        saveSession({ access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at, user: data.user });
+        $("authModal").classList.remove("open");
+        syncNow();
+      } catch (err) { $("authStatus").textContent = err.message; }
+    });
+
+    $("syncBtn").addEventListener("click", syncNow);
+    window.addEventListener("online", syncNow);
+    window.addEventListener("offline", updateSyncBadge);
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", async () => {
+        try {
+          const reg = await navigator.serviceWorker.register("./sw.js");
+          if (reg.waiting) $("updateSwBtn").style.display = "inline-block";
+          $("updateSwBtn").addEventListener("click", () => reg.waiting?.postMessage({ type: "SKIP_WAITING" }));
+        } catch {}
+      });
+    }
+
+    updateAuthUi();
+    render();
+    syncNow();
+  </script>
+</body>
+</html>

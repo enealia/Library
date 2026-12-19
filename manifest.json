@@ -1,0 +1,26 @@
+{
+  "name": "La Mia Libreria Digitale",
+  "short_name": "Libreria",
+  "description": "Libreria digitale stile Excel con ricerca, trova e sostituisci, filtri e coda offline.",
+  "start_url": "./la-mia-libreria-digitale.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f7f5",
+  "theme_color": "#4f6d5a",
+  "lang": "it",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
