@@ -576,8 +576,24 @@
     }
 
     const payload = op.payload || op.book || {};
+    const bookId = payload.id || op.book_id;
+    const localBook = state.books.find((b) => b.id === bookId);
+    const nowIso = new Date().toISOString();
+    const updatedAt = payload.updated_at || localBook?.updated_at || nowIso;
+
+    let deletedAt = null;
+    if (op.type === "DELETE") {
+      const candidate = payload.deleted_at || nowIso;
+      const minTs = Math.max(
+        Date.parse(updatedAt) || 0,
+        Date.parse(localBook?.created_at || "") || 0
+      );
+      const candTs = Date.parse(candidate) || 0;
+      deletedAt = new Date(Math.max(candTs, minTs + 1000)).toISOString();
+    }
+
     const row = {
-      id: payload.id || op.book_id,
+      id: bookId,
       user_id: session.user?.id,
       author: payload.author || "",
       author_first: payload.author_first || "",
@@ -587,8 +603,8 @@
       year: payload.year ?? null,
       notes: payload.notes || "",
       is_read: Boolean(payload.is_read),
-      updated_at: payload.updated_at || new Date().toISOString(),
-      deleted_at: op.type === "DELETE" ? (payload.deleted_at || new Date().toISOString()) : null
+      updated_at: updatedAt,
+      deleted_at: deletedAt
     };
 
     try {
@@ -620,10 +636,9 @@
       }
 
       const [saved] = await res.json().catch(() => [null]);
-      const local = state.books.find((b) => b.id === (payload.id || op.book_id));
-      if (local) {
-        if (saved?.updated_at) local.updated_at = saved.updated_at;
-        local.synced_once = true;
+      if (localBook) {
+        if (saved?.updated_at) localBook.updated_at = saved.updated_at;
+        localBook.synced_once = true;
       }
     } catch (err) {
       lastErrorMsg = `Errore di rete durante il sync: ${err?.message || err}`;
