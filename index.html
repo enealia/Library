@@ -7,19 +7,31 @@
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#4f6d5a" />
   <style>
-    :root {
-      --bg: #f6f7f5;
-      --surface: #ffffff;
-      --border: #d7ddd6;
-      --text: #1f2923;
-      --muted: #5c6b62;
-      --accent: #4f6d5a;
-      --accent-hover: #3f5848;
-      --read-row: #e5f1e8;
-      --warn-bg: #fff7e6;
-      --warn-border: #e2b857;
-      --danger: #b43b3b;
+    :root[data-theme="dark"] {
+      --bg: #111613;
+      --surface: #19211c;
+      --border: #2c3830;
+      --text: #e6ece8;
+      --muted: #9aa89f;
+      --accent: #648b73;
+      --accent-hover: #76a086;
+      --read-row: #1d3326;
+      --warn-bg: #2e2410;
+      --warn-border: #9a7426;
+      --danger: #e06c6c;
     }
+    :root[data-theme="dark"] input,
+    :root[data-theme="dark"] select,
+    :root[data-theme="dark"] textarea,
+    :root[data-theme="dark"] button {
+      background: #141b17;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    :root[data-theme="dark"] th {background: #1f2923;}
+    :root[data-theme="dark"] .modal {background: var(--surface);}
+    :root[data-theme="dark"] tr.highlight {background: #2d2a16;}
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -105,6 +117,7 @@
         <div>
           <h1>La Mia Libreria Digitale</h1>
           <div class="muted" id="statsText">0 libri</div>
+          <button type="button" id="themeToggleBtn">Tema notte</button>
         </div>
         <div class="row">
           <span class="badge" id="syncBadge">Locale</span>
@@ -244,6 +257,20 @@
     const SUPABASE_URL = "https://auceumgniypfzxujhtss.supabase.co";
     const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1`;
     const SUPABASE_KEY = "sb_publishable_9huUVLz-eaFgsdQG9of3UA_OW_PAsFu";
+    const THEME_KEY = "libreria_theme_v1";
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (themeMeta) themeMeta.setAttribute("content", dark ? "#111613" : "#4f6d5a");
+  if ($("themeToggleBtn")) $("themeToggleBtn").textContent = dark ? "Tema chiaro" : "Tema notte";
+  localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+}
+
+const savedTheme = localStorage.getItem(THEME_KEY)
+  || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+applyTheme(savedTheme);
 
     const normalizeText = (s = "") =>
       String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -310,8 +337,16 @@
         book_id: book.id,
         type,
         payload: {
-          id: book.id, author: book.author, title: book.title,
-          is_read: Boolean(book.is_read), updated_at: book.updated_at,
+          id: book.id,
+          author: book.author,
+          author_first: book.author_first || "",
+          author_last: book.author_last || "",
+          title: book.title,
+          genre: book.genre || "",
+          year: book.year ?? null,
+          notes: book.notes || "",
+          is_read: Boolean(book.is_read),
+          updated_at: book.updated_at,
           deleted_at: book.deleted_at || null
         },
         status: "pending", attempts: 0
@@ -364,20 +399,20 @@
     }
 
     function render() {
-  const q = $("searchInput").value.trim().toLowerCase();
-  const filter = $("statusFilter").value;
-  const active = state.books.filter((b) => {
-    if (b.deleted_at) return false;
-    if (filter === "read" && !b.is_read) return false;
-    if (filter === "unread" && b.is_read) return false;
-    if (
-      q &&
-      !String(b.author || "").toLowerCase().includes(q) &&
-      !String(b.title || "").toLowerCase().includes(q) &&
-      !String(b.genre || "").toLowerCase().includes(q)
-    ) return false;
-    return true;
-  });
+      const q = $("searchInput").value.trim().toLowerCase();
+      const filter = $("statusFilter").value;
+      const active = state.books.filter((b) => {
+        if (b.deleted_at) return false;
+        if (filter === "read" && !b.is_read) return false;
+        if (filter === "unread" && b.is_read) return false;
+        if (
+          q &&
+          !String(b.author || "").toLowerCase().includes(q) &&
+          !String(b.title || "").toLowerCase().includes(q) &&
+          !String(b.genre || "").toLowerCase().includes(q)
+        ) return false;
+      return true;
+    });
 
   const sortMode = $("sortSelect") ? $("sortSelect").value : "surname-asc";
   active.sort((a, b) => {
@@ -414,22 +449,26 @@
 
   const colCount = deleteMode ? 7 : 6;
   const tbody = $("booksTbody");
-  tbody.innerHTML = active.map((b) => `
-    <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
-      ${deleteMode ? `<td class="select-col"><input type="checkbox" class="select-delete" ${selectedForDelete.has(b.id) ? "checked" : ""} aria-label="Seleziona per rimuovere" /></td>` : ""}
-      <td class="editable" data-field="author_first">${highlightMatch(first, q)}</td>
-      <td class="editable" data-field="author_last">${highlightMatch(last, q)}</td>
-      <td class="editable" data-field="title">
-        ${highlightMatch(b.title || "", q)}
-        ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${b.notes}</div>` : ""}
-      </td>
-      <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
-      <td>${b.year ? escapeHtml(String(b.year)) : "-"}</td>
-      <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
-    </tr>
-  `).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
-  }
-
+  tbody.innerHTML = active.map((b) => {
+    const first = b.author_first || "";
+    const last = b.author_last || getSurname(b);
+    return `
+      <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
+        ${deleteMode ? `<td class="select-col"><input type="checkbox" class="select-delete" ${selectedForDelete.has(b.id) ? "checked" : ""} aria-label="Seleziona per rimuovere" /></td>` : ""}
+        <td class="editable" data-field="author_first">${highlightMatch(first, q)}</td>
+        <td class="editable" data-field="author_last">${highlightMatch(last, q)}</td>
+        <td class="editable" data-field="title">
+          ${highlightMatch(b.title || "", q)}
+          ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${escapeHtml(b.notes)}</div>` : ""}
+        </td>
+        <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
+        <td>${b.year ? escapeHtml(String(b.year)) : "—"}</td>
+        <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
+      </tr>
+    `;
+  }).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+    }
+    
     function loadSession() {
       try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
     }
@@ -599,25 +638,10 @@ $("addBookForm")?.addEventListener("submit", (e) => {
   trySyncSoon();
 });
 
-$("closeAddBookBtn")?.addEventListener("click", closeAddBookModal);
-
-$("addBookModal")?.addEventListener("click", (e) => {
-  if (e.target.id === "addBookModal") closeAddBookModal();
-});
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeAddBookModal();
-});
-    $("addForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      addBook($("authorInput").value, $("titleInput").value, $("readInput").checked);
-      $("authorInput").value = ""; $("titleInput").value = ""; $("readInput").checked = false;
-    });
-
-    $("searchInput").addEventListener("input", render);
-    $("searchBtn").addEventListener("click", render);
-    $("statusFilter").addEventListener("change", render);
-    $("sortSelect")?.addEventListener("change", render);
+$("searchInput").addEventListener("input", render);
+$("searchBtn").addEventListener("click", render);
+$("statusFilter").addEventListener("change", render);
+$("sortSelect")?.addEventListener("change", render);
 
     document.querySelectorAll(".select-col").forEach((el) => {
       el.style.display = deleteMode ? "" : "none";
@@ -910,8 +934,14 @@ $("addBookForm").addEventListener("submit", (e) => {
       render();
       trySyncSoon();  
     });
-    updateAuthUi();
-  </script>
 
+    $("themeToggleBtn")?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+});
+    updateAuthUi();
+    updateSyncBadge();
+    render();
+  </script>
 </body>
 </html>
