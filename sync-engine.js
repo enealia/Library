@@ -41,11 +41,12 @@ export function saveState(state) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-export function findDuplicateBook(state, author, title, ignoreId = null) {
-  const key = buildNormKey(author, title);
+export function findDuplicateBook(state, author, title, ignoreId = null, extra = {}) {
+  const candidateAuthor = resolveAuthor({author, ...extra});
+  const key = buildNormKey(candidateAuthor, title);
   return (
     state.books.find(
-      (b) => !b.deleted_at && b.id !== ignoreId && buildNormKey(b.author, b.title) === key
+      (b) => !b.deleted_at && b.id !== ignoreId && getBookNormKey(b) === key
     ) || null
   );
 }
@@ -167,6 +168,11 @@ export function replaceAllTextSafe(state, findStr, replaceStr, scope = "both") {
       nextAuthor = nextAuthor.split(findStr).join(replaceStr);
       nextFirst = nextFirst.split(findStr).join(replaceStr);
       nextLast = nextLast.split(findStr).join(replaceStr);
+      nextAuthor = resolveAuthor({
+        author: nextAuthor,
+        author_first: nextFirst,
+        author_last: nextLast
+      });
     }
     if (scope === "title" || scope === "both") {
       nextTitle = nextTitle.split(findStr).join(replaceStr);
@@ -208,13 +214,48 @@ export function replaceAllTextSafe(state, findStr, replaceStr, scope = "both") {
   return { updated, conflicts };
 }
 
+export function resolveAuthor(bookLike) {
+  const first = String(bookLike?.author_first || "").trim();
+  const last = String(bookLike?.author_last || "").trim();
+  if (first || last) return [first, last].filter(Boolean).join(" ");
+  return String(bookLike?.author || "").trim();
+}
+
+export function getBookNormKey(bookLike) {
+  return buildNormKey(resolveAuthor(bookLike), bookLike?.title || "");
+}
+
+function normalizeMergedBook(local, remote) {
+  const merged = { ...local, ...remote };
+  const authorFirst = remote.author_first ?? local.author_first ?? "";
+  const authorLast = remote.author_last ?? local.author_last ?? "";
+  const author = resolveAuthor({
+    author: remote.author ?? local.author ?? "",
+    author_first: authorFirst,
+    author_last: authorLast
+  });
+
+  return {
+    ...merged,
+    author,
+    author_first: String(authorFirst).trim(),
+    author_last: String(authorLast).trim(),
+    title: String(remote.title ?? local.title ?? "").trim(),
+    genre: String(remote.genre ?? local.genre ?? "").trim(),
+    year: remote.year ?? local.year ?? null,
+    notes: String(remote.notes ?? local.notes ?? "").trim(),
+    is_read: remote.deleted_at ? Boolean(local.is_read) : Boolean(remote.is_read),
+    synced_once: true
+  };
+}
+
 export function mergeRemoteBooks(state, remoteBooks) {
   const byId = new Map(state.books.map((b) => [b.id, b]));
 
   for (const remote of remoteBooks) {
     const local = byId.get(remote.id);
     if (!local) {
-      byId.set(remote.id, { ...remote, synced_once: true });
+      byId.set(remote.id, normalizeMergedBook({}, remote));
       continue;
     }
 
@@ -224,22 +265,18 @@ export function mergeRemoteBooks(state, remoteBooks) {
     // Se ci sono operazioni pendenti locali per questo ID, vince la più recente
     const hasPending = state.syncQueue.some((op) => op.book_id === remote.id && op.status === "pending");
     if (!hasPending || remoteTime > localTime) {
-      byId.set(remote.id, {
-        ...local,
-        ...remote,
-        is_read: remote.deleted_at ? local.is_read : Boolean(remote.is_read),
-        synced_once: true
-      });
+      byId.set(remote.id, normalizeMergedBook(local, remote));
     }
   }
 
+  
   // Deduplica per norm_key tra libri attivi
   const activeByKey = new Map();
   const merged = Array.from(byId.values());
 
   for (const book of merged) {
     if (book.deleted_at) continue;
-    const key = buildNormKey(book.author, book.title);
+    const key = getBookNormKey(book);
     const existing = activeByKey.get(key);
     if (!existing) {
       activeByKey.set(key, book);

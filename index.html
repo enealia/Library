@@ -37,7 +37,7 @@
       border-color: var(--border);
     }
     
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -173,7 +173,9 @@
       <table>
         <thead>
           <tr>
-            <th class="select-col" style="display:none;"></th>
+            <th class="select-col" style="display:none;">
+              <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti i libri" />
+            </th>
             <th data-sort="author_first">Nome</th>
             <th data-sort="author_last">Cognome</th>
             <th data-sort="title">Titolo del libro</th>
@@ -213,7 +215,7 @@
         </label>
 
         <div class="row" style="justify-content:flex-end; margin-top:12px;">
-          <button id="closeAddBookBtn" type="button" onclick="document.getElementById('addBookModal').classList.remove('open')">Annulla</button>
+          <button id="closeAddBookBtn" type="button">Annulla</button>
           <button type="submit" class="primary">Salva libro</button>
         </div>
       </form>
@@ -473,7 +475,16 @@
         <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
       </tr>
     `;
-  }).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+    }).join("") || `<tr><td colspan="${colCount}" class="muted" style="text-align:center; padding:20px;">Nessun libro trovato.</td></tr>`;
+    
+    const selectAll = $("selectAllCheckbox");
+    if (selectAll) {
+      const activeIds = state.books.filter((b) => !b.deleted_at).map((b) => b.id);
+      const allSelected = activeIds.length > 0 && activeIds.every((id) => selectedForDelete.has(id));
+      const someSelected = activeIds.some((id) => selectedForDelete.has(id));
+      selectAll.checked = deleteMode && allSelected;
+      selectAll.indeterminate = deleteMode && !allSelected && someSelected;
+    }
     }
     
     function loadSession() {
@@ -734,7 +745,9 @@ $("booksTbody").addEventListener("dblclick", (e) => {
     ? "nome autore"
     : field === "author_last"
       ? "cognome autore"
-      : "titolo";
+      : field === "notes"
+        ?"note"
+        : "titolo";
 
   const next = prompt(`Modifica ${label}:`, currentVal);
   if (next === null || !next.trim()) return;
@@ -746,14 +759,17 @@ $("booksTbody").addEventListener("dblclick", (e) => {
     ? [nextFirst, nextLast].filter(Boolean).join(" ")
     : (b.author || "");
   const nextTitle = field === "title" ? trimmed : (b.title || "");
+  const nextNotes = field === "notes" ? trimmed : (b.notes || "");
 
-  if (findDuplicate(nextAuthor, nextTitle, b.id)) {
+
+  if (field !== "notes" && findDuplicate(nextAuthor, nextTitle, b.id)) {
     showBanner("Modifica bloccata: esiste già un altro libro con stesso autore e titolo.");
     return;
   }
 
   if (field === "author_first") b.author_first = nextFirst;
   if (field === "author_last") b.author_last = nextLast;
+  if (field === "notes") b.notes = nextNotes;
   b.author = nextAuthor;
   b.title = nextTitle;
   b.updated_at = new Date().toISOString();
@@ -875,55 +891,6 @@ $("replaceApplyBtn").addEventListener("click", () => {
       });
     }
 
-    // Apertura / chiusura pop-up inserimento
-$("openAddBookBtn").addEventListener("click", () => {
-  $("addBookForm").reset();
-  $("addBookModal").classList.add("open");
-  $("bookFirstName").focus();
-});
-
-$("closeAddBookBtn").addEventListener("click", () => {
-  $("addBookModal").classList.remove("open");
-});
-
-// Salvataggio nuovo libro dal pop-up
-$("addBookForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const author_first = $("bookFirstName").value.trim();
-  const author_last = $("bookLastName").value.trim();
-  const title = $("bookTitle").value.trim();
-  const genre = $("bookGenre").value.trim();
-  const notes = $("bookNotes").value.trim();
-  const is_read = $("bookIsRead").checked;
-  const author = [author_first, author_last].filter(Boolean).join(" ");
-
-  if (!author_last || !title) return;
-
-    const now = new Date().toISOString();
-    const norm_key = `${title.toLowerCase()}|${author.toLowerCase()}`;
-    const book = {
-      id: crypto.randomUUID(),
-      author,
-      author_first,
-      author_last,
-      title,
-      genre,
-      notes,
-      is_read,
-      norm_key,
-      updated_at: now,
-      deleted_at: null,
-      synced_once: false,
-    };
-
-    state.books.push(book);
-    state.syncQueue.push({ op_id: crypto.randomUUID(), type: "upsert", book, status: "pending" });
-    saveState();
-    $("addBookModal").classList.remove("open");
-    render();
-    syncNow();  
-  });
-
   // Modalità rimozione multipla
   $("toggleDeleteModeBtn").addEventListener("click", () => {
     deleteMode = true;
@@ -934,7 +901,8 @@ $("addBookForm").addEventListener("submit", (e) => {
   $("cancelDeleteModeBtn").addEventListener("click", () => {
     deleteMode = false;
     selectedForDelete.clear();
-    $("selectAllCheckbox").checked = false;
+    const selectAll = $("selectAllCheckbox");
+    if (selectAll) selectAll.checked = false;
     render();
   });
 
@@ -963,7 +931,8 @@ $("addBookForm").addEventListener("submit", (e) => {
 
       deleteMode = false;
       selectedForDelete.clear();
-      if ($("selectAllCheckbox")) $("selectAllCheckbox").checked = false;
+      const selectAll = $("selectAllCheckbox");
+      if (selectAll) selectAll.checked = false;
       saveState();
       render();
       trySyncSoon();  
