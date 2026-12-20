@@ -116,7 +116,11 @@ export async function flushSyncQueue(state, { maxAttempts = 5 } = {}) {
       id: op.payload.id,
       user_id: session.user?.id,
       author: op.payload.author,
+      author_first: op.payload.author_first,
+      author_last: op.payload.author_last,
       title: op.payload.title,
+      genre: op.payload.genre,
+      year: op.payload.year,
       is_read: Boolean(op.payload.is_read),
       updated_at: op.payload.updated_at,
       deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null
@@ -217,5 +221,19 @@ export async function syncNow(state) {
     ok: Boolean(pushResult.ok && pullResult.ok),
     pushResult,
     pullResult
+  };
+  const row = {
+    id: op.payload.id,
+    user_id: session.user?.id,
+    author: op.payload.author || "",
+    author_first: op.payload.author_first || "",
+    author_last: op.payload.author_last || "",
+    title: op.payload.title || "",
+    genre: op.payload.genre || "",
+    year: op.payload.year ?? null,
+    notes: op.payload.notes || "",
+    is_read: Boolean(op.payload.is_read),
+    updated_at: op.payload.updated_at,
+    deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null
   };
 }

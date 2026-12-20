@@ -176,6 +176,7 @@
             <th data-sort="title">Titolo del libro</th>
             <th data-sort="genre" style="width:130px;">Genere</th>
             <th data-sort="year" style="width:95px;">Anno</th>
+            <th data-sort="notes" style="width:130px;">Note</th>
             <th data-sort="is_read" style="width:90px;">Letto</th>
           </th>
         </thead>
@@ -258,19 +259,6 @@
     const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1`;
     const SUPABASE_KEY = "sb_publishable_9huUVLz-eaFgsdQG9of3UA_OW_PAsFu";
     const THEME_KEY = "libreria_theme_v1";
-const themeMeta = document.querySelector('meta[name="theme-color"]');
-
-function applyTheme(theme) {
-  const dark = theme === "dark";
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  if (themeMeta) themeMeta.setAttribute("content", dark ? "#111613" : "#4f6d5a");
-  if ($("themeToggleBtn")) $("themeToggleBtn").textContent = dark ? "Tema chiaro" : "Tema notte";
-  localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
-}
-
-const savedTheme = localStorage.getItem(THEME_KEY)
-  || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-applyTheme(savedTheme);
 
     const normalizeText = (s = "") =>
       String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -408,9 +396,12 @@ applyTheme(savedTheme);
         if (
           q &&
           !String(b.author || "").toLowerCase().includes(q) &&
+          !String(b.author_first || "").toLowerCase().includes(q) &&
+          !String(b.author_last || "").toLowerCase().includes(q) &&
           !String(b.title || "").toLowerCase().includes(q) &&
-          !String(b.genre || "").toLowerCase().includes(q)
-        ) return false;
+          !String(b.genre || "").toLowerCase().includes(q) &&
+          !String(b.notes || "").toLowerCase().includes(q)        
+          ) return false;
       return true;
     });
 
@@ -447,7 +438,7 @@ applyTheme(savedTheme);
   }
   if ($("cancelDeleteModeBtn")) $("cancelDeleteModeBtn").style.display = deleteMode ? "" : "none";
 
-  const colCount = deleteMode ? 7 : 6;
+  const colCount = deleteMode ? 8 : 7;
   const tbody = $("booksTbody");
   tbody.innerHTML = active.map((b) => {
     const first = b.author_first || "";
@@ -463,6 +454,7 @@ applyTheme(savedTheme);
         </td>
         <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
         <td>${b.year ? escapeHtml(String(b.year)) : "—"}</td>
+        <td class="editable" data-field="notes">${b.notes ? highlightMatch(b.notes, q) : "—"}</td>
         <td><input type="checkbox" class="toggle-read" ${b.is_read ? "checked" : ""} aria-label="Segna come letto" /></td>
       </tr>
     `;
@@ -524,7 +516,19 @@ applyTheme(savedTheme);
       const remaining = [];
       for (const op of state.syncQueue) {
         if (op.status !== "pending") { remaining.push(op); continue; }
-        const row = { ...op.payload, user_id: session.user?.id, deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null };
+        const row = {
+          id: op.payload.id,
+          user_id: session.user?.id,
+          author: op.payload.author || "",
+          author_first: op.payload.author_first || "",
+          author_last: op.payload.author_last || "",
+          title: op.payload.title || "",
+          genre: op.payload.genre || "",
+          year: op.payload.year ?? null,
+          notes: op.payload.notes || "",
+          is_read: Boolean(op.payload.is_read),
+          updated_at: op.payload.updated_at,
+          deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null };
         try {
           const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
             method: "POST",
@@ -579,6 +583,20 @@ function closeAddBookModal() {
   modal.classList.remove("open");
   modal.setAttribute("aria-hidden", "true");
 }
+
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (themeMeta) themeMeta.setAttribute("content", dark ? "#111613" : "#4f6d5a");
+  if ($("themeToggleBtn")) $("themeToggleBtn").textContent = dark ? "Tema chiaro" : "Tema notte";
+  localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+}
+
+const savedTheme = localStorage.getItem(THEME_KEY)
+  || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+applyTheme(savedTheme);
 
 $("openAddBookBtn")?.addEventListener("click", () => {
   $("addBookForm")?.reset();

@@ -60,8 +60,13 @@ function enqueueOp(state, book, type) {
     type, // "UPSERT" | "DELETE"
     payload: {
       id: book.id,
-      author: book.author,
-      title: book.title,
+      author: book.author || "",
+      author_first: book.author_first || "",
+      author_last: book.author_last || "",
+      title: book.title || "",
+      genre: book.genre || "",
+      year: book.year ?? null,
+      notes: book.notes || "",
       is_read: Boolean(book.is_read),
       updated_at: book.updated_at,
       deleted_at: book.deleted_at || null
@@ -84,9 +89,13 @@ function enqueueOp(state, book, type) {
   }
 }
 
-export function addBookSafe(state, { author, title, is_read = false }, { allowDuplicate = false } = {}) {
-  const cleanAuthor = author.trim();
-  const cleanTitle = title.trim();
+export function addBookSafe(
+  state, 
+  { author, author_first = "", author_last = "", title, genre = "", year = null, notes = "", is_read = false },
+  { allowDuplicate = false } = {}
+){
+  const cleanAuthor = String(author || "").trim() || [author_first, author_last].map((s) => String(s || "").trim()).filter(Boolean).join(" ");
+  const cleanTitle = String(title || "").trim();
   if (!cleanAuthor || !cleanTitle) {
     return { ok: false, reason: "EMPTY_FIELDS" };
   }
@@ -100,7 +109,12 @@ export function addBookSafe(state, { author, title, is_read = false }, { allowDu
   const book = {
     id: crypto.randomUUID ? crypto.randomUUID() : `book-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     author: cleanAuthor,
+    author_first: String(author_first || "").trim(),
+    author_last: String(author_last || "").trim(),
     title: cleanTitle,
+    genre: String(genre || "").trim(),
+    year: year === "" || year === undefined ? null : year,
+    notes: String(notes || "").trim(),
     is_read: Boolean(is_read),
     updated_at: now,
     deleted_at: null,
@@ -142,17 +156,36 @@ export function replaceAllTextSafe(state, findStr, replaceStr, scope = "both") {
 
   for (const book of state.books) {
     if (book.deleted_at) continue;
-    let nextAuthor = book.author;
-    let nextTitle = book.title;
+    let nextAuthor = String(book.author || "");
+    let nextFirst = String(book.author_first || "");
+    let nextLast = String(book.author_last || "");
+    let nextTitle = String(book.title || "");
+    let nextGenre = String(book.genre || "");
+    let nextNotes = String(book.notes || "");
 
     if (scope === "author" || scope === "both") {
       nextAuthor = nextAuthor.split(findStr).join(replaceStr);
+      nextFirst = nextFirst.split(findStr).join(replaceStr);
+      nextLast = nextLast.split(findStr).join(replaceStr);
     }
     if (scope === "title" || scope === "both") {
       nextTitle = nextTitle.split(findStr).join(replaceStr);
     }
+    if (scope === "notes") {
+      nextNotes = nextNotes.split(findStr).join(replaceStr);
+    }
+    if (scope === "genre") {
+      nextGenre = nextGenre.split(findStr).join(replaceStr);
+    }
 
-    if (nextAuthor === book.author && nextTitle === book.title) continue;
+    if (
+      nextAuthor === (book.author || "") &&
+      nextFirst === (book.author_first || "") &&
+      nextLast === (book.author_last || "") &&
+      nextTitle === (book.title || "") &&
+      nextGenre === (book.genre || "") &&
+      nextNotes === (book.notes || "")
+    ) continue;
 
     const dup = findDuplicateBook(state, nextAuthor, nextTitle, book.id);
     if (dup) {
@@ -161,7 +194,11 @@ export function replaceAllTextSafe(state, findStr, replaceStr, scope = "both") {
     }
 
     book.author = nextAuthor.trim();
+    book.author_first = nextFirst.trim();
+    book.author_last = nextLast.trim();
     book.title = nextTitle.trim();
+    book.genre = nextGenre.trim();
+    book.notes = nextNotes.trim();
     book.updated_at = now;
     enqueueOp(state, book, "UPSERT");
     updated++;

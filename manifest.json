@@ -2,11 +2,11 @@
   "name": "La Mia Libreria Digitale",
   "short_name": "Libreria",
   "description": "Libreria digitale stile Excel con ricerca, trova e sostituisci, filtri e coda offline.",
-  "start_url": "./la-mia-libreria-digitale.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f6f7f5",
+  "background_color": "#111613",
   "theme_color": "#4f6d5a",
   "lang": "it",
   "icons": [
