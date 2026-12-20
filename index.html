@@ -608,11 +608,44 @@
     };
 
     try {
-      const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
-        method: "POST",
-        headers: { ...headers, Prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify(row)
-      });
+      let res;
+      let usedRpc = false;
+      let rcpNotFound = false;
+
+      if (op.type === "DELETE" && localBook?.synced_once !== false) {
+        usedRpc = true;
+        res = await fetch('${SUPABASE_REST_URL}/rpc/soft_delete_book', {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            p_id: bookId,
+            p_delete_at: payload.deleted_at || null
+          })
+        });
+        
+        if (res.ok) {
+          const rpcData = await res.json().catch(() => null);
+          const savedRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+          if (!savedRow || !savedRow.id) {
+            rcpNotFound = true;
+          } else {
+            if (localBook) {
+              if (savedRow.updated_at) localBook.updated_at = savedRow.updated_at;
+              if (savedRow.updated_at) localBook.deleted_at = savedRow.deleted_at;
+              localBook.synced_once = true;
+            }
+            continue;
+          }
+        }
+      }
+
+      if (!usedRpc || rpcNotFound) {
+        res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
+          method: "POST",
+          headers: { ...headers, Prefer: "resolution=merge-duplicates,return=representation" },
+          body: JSON.stringify(row)
+        });
+      }
 
       if (res.status === 401 || res.status === 403) {
         authFailed = true;
@@ -635,9 +668,11 @@
         continue;
       }
 
-      const [saved] = await res.json().catch(() => [null]);
+      const data = await res.json().catch(() => null);
+      const saved = Array.isArray(data) ? data[0] : data;
       if (localBook) {
         if (saved?.updated_at) localBook.updated_at = saved.updated_at;
+        if (saved?.deleted_at) localBook.deleted_at = saved.deleted_at;
         localBook.synced_once = true;
       }
     } catch (err) {
