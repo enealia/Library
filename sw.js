@@ -1,4 +1,4 @@
-const CACHE_VERSION = "libreria-pwa-v20";
+const CACHE_VERSION = "libreria-pwa-v21";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -50,7 +50,7 @@ self.addEventListener("fetch", (event) => {
         .catch(() =>
           caches
             .match(request)
-            .then((cached) => cached || caches.match("./la-mia-libreria-digitale.html"))
+            .then((cached) => cached || caches.match("./index.html"))
         )
     );
     return;

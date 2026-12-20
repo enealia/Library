@@ -197,7 +197,7 @@
         <label for="bookFirstName">Nome autore</label>
         <input id="bookFirstName" type="text" placeholder="Es. Alessandro" autocomplete="given-name" />
 
-        <label for="bookLastName">Cognome autore *</label>
+        <label for="bookLastName">Cognome autore</label>
         <input id="bookLastName" type="text" placeholder="Es. Manzoni" autocomplete="family-name" />
 
         <label for="bookTitle">Titolo *</label>
@@ -407,6 +407,177 @@
       return out;
     }
 
+    let replaceMatchIndex = -1;
+
+function getReplaceMatches(find, scope) {
+  const q = find.toLowerCase();
+  return state.books.filter((b) => {
+    if (b.deleted_at) return false;
+    const authorAll = [b.author, b.author_first, b.author_last]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    const title = String(b.title || "").toLowerCase();
+    const genre = String(b.genre || "").toLowerCase();
+    const notes = String(b.notes || "").toLowerCase();
+
+    if (scope === "author") return authorAll.includes(q);
+    if (scope === "title") return title.includes(q);
+    if (scope === "genre") return genre.includes(q);
+    if (scope === "notes") return notes.includes(q);
+    return authorAll.includes(q) || title.includes(q);
+  });
+}
+
+function replaceInBook(book, find, repl, scope) {
+  const nextFirst = (scope === "author" || scope === "both")
+    ? String(book.author_first || "").split(find).join(repl)
+    : String(book.author_first || "");
+  const nextLast = (scope === "author" || scope === "both")
+    ? String(book.author_last || "").split(find).join(repl)
+    : String(book.author_last || "");
+
+  let nextAuthor = String(book.author || "");
+  if (scope === "author" || scope === "both") {
+    nextAuthor = nextAuthor.split(find).join(repl);
+    if (nextFirst.trim() || nextLast.trim()) {
+      nextAuthor = [nextFirst.trim(), nextLast.trim()].filter(Boolean).join(" ");
+    } else {
+      nextAuthor = nextAuthor.trim();
+    }
+  }
+
+  const nextTitle = (scope === "title" || scope === "both")
+    ? String(book.title || "").split(find).join(repl).trim()
+    : String(book.title || "");
+  const nextGenre = scope === "genre"
+    ? String(book.genre || "").split(find).join(repl).trim()
+    : String(book.genre || "");
+  const nextNotes = scope === "notes"
+    ? String(book.notes || "").split(find).join(repl).trim()
+    : String(book.notes || "");
+
+  const changed =
+    nextAuthor !== String(book.author || "") ||
+    nextFirst.trim() !== String(book.author_first || "") ||
+    nextLast.trim() !== String(book.author_last || "") ||
+    nextTitle !== String(book.title || "") ||
+    nextGenre !== String(book.genre || "") ||
+    nextNotes !== String(book.notes || "");
+
+  if (!changed) return { ok: false, reason: "NO_CHANGE" };
+  if (!nextAuthor || !nextTitle) return { ok: false, reason: "EMPTY" };
+  if (findDuplicate(nextAuthor, nextTitle, book.id)) return { ok: false, reason: "DUPLICATE" };
+
+  book.author = nextAuthor;
+  book.author_first = nextFirst.trim();
+  book.author_last = nextLast.trim();
+  book.title = nextTitle;
+  book.genre = nextGenre;
+  book.notes = nextNotes;
+  book.updated_at = new Date().toISOString();
+  enqueueOp(book, "UPSERT");
+  return { ok: true };
+}
+
+$("replaceOpenBtn")?.addEventListener("click", () => {
+  replaceMatchIndex = -1;
+  $("replaceStatus").textContent = "";
+  $("replaceModal").classList.add("open");
+  $("findText")?.focus();
+});
+
+$("replaceCancelBtn")?.addEventListener("click", () => {
+  $("replaceModal").classList.remove("open");
+});
+
+// TROVA: salta alla corrispondenza successiva ed evidenzia la riga
+$("replaceFindBtn")?.addEventListener("click", () => {
+  const find = $("findText").value;
+  const scope = $("replaceScope").value;
+  if (!find) {
+    $("replaceStatus").textContent = "Inserisci un testo da cercare.";
+    return;
+  }
+
+  const matches = getReplaceMatches(find, scope);
+  if (!matches.length) {
+    replaceMatchIndex = -1;
+    highlightedId = null;
+    $("replaceStatus").textContent = "Nessuna corrispondenza.";
+    render();
+    return;
+  }
+
+  replaceMatchIndex = (replaceMatchIndex + 1) % matches.length;
+  const target = matches[replaceMatchIndex];
+  highlightedId = target.id;
+  render();
+  document.querySelector(`tr[data-id="${target.id}"]`)?.scrollIntoView({ block: "nearest" });
+  $("replaceStatus").textContent = `Corrispondenza ${replaceMatchIndex + 1} di ${matches.length}.`;
+});
+
+// SOSTITUISCI: sostituisce solo la corrispondenza evidenziata (o la prima trovata)
+$("replaceOneBtn")?.addEventListener("click", () => {
+  const find = $("findText").value;
+  const repl = $("replaceText").value;
+  const scope = $("replaceScope").value;
+  if (!find) {
+    $("replaceStatus").textContent = "Inserisci un testo da cercare.";
+    return;
+  }
+
+  const matches = getReplaceMatches(find, scope);
+  const target = matches.find((b) => b.id === highlightedId) || matches[0];
+  if (!target) {
+    $("replaceStatus").textContent = "Nessuna corrispondenza da sostituire.";
+    return;
+  }
+
+  const res = replaceInBook(target, find, repl, scope);
+  if (!res.ok) {
+    $("replaceStatus").textContent = res.reason === "DUPLICATE"
+      ? "Salto: esiste già un libro con stesso autore e titolo."
+      : "Nessuna modifica applicabile.";
+    return;
+  }
+
+  highlightedId = target.id;
+  saveState();
+  render();
+  trySyncSoon();
+  $("replaceStatus").textContent = "Sostituita 1 occorrenza.";
+});
+
+// SOSTITUISCI TUTTO
+$("replaceApplyBtn")?.addEventListener("click", () => {
+  const find = $("findText").value;
+  const repl = $("replaceText").value;
+  const scope = $("replaceScope").value;
+  if (!find) return;
+
+  let count = 0;
+  let skipped = 0;
+
+  for (const b of state.books) {
+    if (b.deleted_at) continue;
+    const res = replaceInBook(b, find, repl, scope);
+    if (res.ok) count++;
+    else if (res.reason === "DUPLICATE") skipped++;
+  }
+
+  saveState();
+  render();
+  trySyncSoon();
+  $("replaceModal").classList.remove("open");
+  $("replaceStatus").textContent = "";
+  if (count || skipped) {
+    showBanner(
+      `Sostituzioni: ${count}${skipped ? ` · Saltate ${skipped} per duplicato` : ""}.`
+    );
+  }
+});
+
     function render() {
       const q = $("searchInput").value.trim().toLowerCase();
       const filter = $("statusFilter").value;
@@ -527,23 +698,6 @@
       else { badge.textContent = loadSession() ? "Sincronizzato" : "Solo locale"; if (loadSession()) badge.classList.add("ok"); }
     }
 
-    async function refreshSession() {
-      const s = loadSession();
-      if (!s?.refresh_token) return null;
-      const now = Math.floor(Date.now() / 1000);
-      if (s.expires_at && s.expires_at - now > 60) return s;
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
-        body: JSON.stringify({ refresh_token: s.refresh_token })
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const next = { access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at, user: data.user || s.user };
-      saveSession(next);
-      return next;
-    }
-
     async function syncNow() {
   updateSyncBadge();
   if (!navigator.onLine) return;
@@ -610,34 +764,34 @@
     try {
       let res;
       let usedRpc = false;
-      let rcpNotFound = false;
+      let rpcNotFound = false;
 
       if (op.type === "DELETE" && localBook?.synced_once !== false) {
         usedRpc = true;
-        res = await fetch('${SUPABASE_REST_URL}/rpc/soft_delete_book', {
+        res = await fetch(`${SUPABASE_REST_URL}/rpc/soft_delete_book`, {
           method: "POST",
           headers,
           body: JSON.stringify({
             p_id: bookId,
-            p_delete_at: payload.deleted_at || null
+            p_deleted_at: payload.deleted_at || null
           })
         });
-        
+
         if (res.ok) {
           const rpcData = await res.json().catch(() => null);
           const savedRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
           if (!savedRow || !savedRow.id) {
-            rcpNotFound = true;
+            rpcNotFound = true;
           } else {
             if (localBook) {
               if (savedRow.updated_at) localBook.updated_at = savedRow.updated_at;
-              if (savedRow.updated_at) localBook.deleted_at = savedRow.deleted_at;
+              if (savedRow.deleted_at) localBook.deleted_at = savedRow.deleted_at;
               localBook.synced_once = true;
             }
             continue;
           }
         } else if (res.status === 404) {
-          rcpNotFound = true;
+          rpcNotFound = true;
         }
       }
 
@@ -759,8 +913,18 @@ $("addBookModal")?.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    const input = $("searchInput");
+    input?.focus();
+    input?.select();
+    return;
+  }
   if (e.key === "Escape" && $("addBookModal")?.classList.contains("open")) {
     closeAddBookModal();
+  }
+  if (e.key === "Escape" && $("replaceModal")?.classList.contains("open")) {
+    $("replaceModal").classList.remove("open");
   }
 });
 
