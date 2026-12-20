@@ -1,8 +1,9 @@
-const CACHE_VERSION = "libreria-pwa-v16";
+const CACHE_VERSION = "libreria-pwa-v17";
 const STATIC_ASSETS = [
   "./",
-  "./la-mia-libreria-digitale.html",
+  "./index.html",
   "./sync-engine.js",
+  "./supabase-sync.js",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png"

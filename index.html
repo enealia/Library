@@ -232,9 +232,14 @@
         <option value="both">Autore e Titolo</option>
         <option value="author">Solo Autore</option>
         <option value="title">Solo Titolo</option>
+        <option value="genre">Genere</option>
+        <option value="notes">Note</option>
       </select>
+      <div class="muted" id="replaceStatus"></div>
       <div class="row" style="justify-content:flex-end;">
         <button type="button" id="replaceCancelBtn">Annulla</button>
+        <button type="button" id="replaceFindBtn">Trova</button>
+        <button type="button" id="replaceOneBtn">Sostituisci</button>
         <button type="button" class="primary" id="replaceApplyBtn">Sostituisci tutto</button>
       </div>
     </div>
@@ -297,6 +302,7 @@
         };
       } catch { return { books: [], syncQueue: [], lastSyncedAt: null }; }
     }
+
     function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); updateSyncBadge(); }
 
     let state = loadState();
@@ -385,10 +391,20 @@
     }
 
     function highlightMatch(text, query) {
-      const safe = escapeHtml(text);
-      if (!query) return safe;
-      const q = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return safe.replace(new RegExp(`(${q})`, "gi"), "<mark>$1</mark>");
+      const raw = String(text ?? "");
+      if (!query) return escapeHtml(raw);
+      const q = String(query).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(${q})`, "gi");
+      let lastIndex = 0;
+      let out = "";
+      for (const match of raw.matchAll(re)) {
+        const idx = match.index ?? 0;
+        out += escapeHtml(raw.slice(lastIndex, idx));
+        out += `<mark>${escapeHtml(match[0])}</mark>`;
+        lastIndex = idx + match[0].length;
+      }
+      out += escapeHtml(raw.slice(lastIndex));
+      return out;
     }
 
     function render() {
@@ -529,78 +545,129 @@
     }
 
     async function syncNow() {
-      updateSyncBadge();
-      if (!navigator.onLine) return;
-      const session = await refreshSession();
-      if (!session?.access_token) { updateSyncBadge(); return; }
+  updateSyncBadge();
+  if (!navigator.onLine) return;
+  const session = await refreshSession();
+  if (!session?.access_token) {
+    updateSyncBadge();
+    return;
+  }
 
-      const headers = {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${session.access_token}`,
-        "Content-Type": "application/json"
-      };
-      const remaining = [];
-      for (const op of state.syncQueue) {
-        if (op.status !== "pending") { remaining.push(op); continue; }
-        const row = {
-          id: op.payload.id,
-          user_id: session.user?.id,
-          author: op.payload.author || "",
-          author_first: op.payload.author_first || "",
-          author_last: op.payload.author_last || "",
-          title: op.payload.title || "",
-          genre: op.payload.genre || "",
-          year: op.payload.year ?? null,
-          notes: op.payload.notes || "",
-          is_read: Boolean(op.payload.is_read),
-          updated_at: op.payload.updated_at,
-          deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null
-        };
-        try {
-          const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
-            method: "POST",
-            headers: { ...headers, Prefer: "resolution=merge-duplicates,return=representation" },
-            body: JSON.stringify(row)
-          });
-          if (res.status === 401 || res.status === 403) {
-            saveSession(null);
-            showBanner("Sessione scaduta: effettua di nuovo il login cloud.");
-            remaining.push({ ...op, status: "pending" });
-            break;
-          }
-          if (res.status === 409) {
-            remaining.push({ ...op, status: "conflict" });
-            showBanner("Conflitto duplicato rilevato sul server su uno o più libri.");
-            continue;
-          }
-          if (!res.ok) { remaining.push({ ...op, attempts: (op.attempts || 0) + 1 }); continue; }
-          const [saved] = await res.json().catch(() => [null]);
-          const local = state.books.find((b) => b.id === op.book_id);
-          if (local && saved?.updated_at) { local.updated_at = saved.updated_at; local.synced_once = true; }
-        } catch { remaining.push({ ...op, attempts: (op.attempts || 0) + 1 }); }
-      }
-      state.syncQueue = remaining;
+  const headers = {
+    apikey: SUPABASE_KEY,
+    Authorization: `Bearer ${session.access_token}`,
+    "Content-Type": "application/json"
+  };
 
-      const pullUrl = state.lastSyncedAt
-        ? `${SUPABASE_REST_URL}/books?updated_at=gt.${encodeURIComponent(state.lastSyncedAt)}&order=updated_at.asc`
-        : `${SUPABASE_REST_URL}/books?order=updated_at.asc`;
-      const pullRes = await fetch(pullUrl, { headers });
-      if (pullRes.ok) {
-        const remote = await pullRes.json();
-        const map = new Map(state.books.map((b) => [b.id, b]));
-        for (const r of remote) {
-          const loc = map.get(r.id);
-          if (!loc || Date.parse(r.updated_at || 0) >= Date.parse(loc.updated_at || 0)) {
-            map.set(r.id, { ...loc, ...r, synced_once: true });
-          }
-        }
-        state.books = Array.from(map.values());
-        state.lastSyncedAt = new Date().toISOString();
-        if (state.syncQueue.every((o) => o.status !== "conflict")) hideBanner();
-      }
-      saveState();
-      render();
+  const remaining = [];
+  let authFailed = false;
+  let lastErrorMsg = "";
+
+  for (let i = 0; i < state.syncQueue.length; i++) {
+    const op = state.syncQueue[i];
+    if (op.status !== "pending") {
+      remaining.push(op);
+      continue;
     }
+
+    if (authFailed) {
+      remaining.push(op);
+      continue;
+    }
+
+    const payload = op.payload || op.book || {};
+    const row = {
+      id: payload.id || op.book_id,
+      user_id: session.user?.id,
+      author: payload.author || "",
+      author_first: payload.author_first || "",
+      author_last: payload.author_last || "",
+      title: payload.title || "",
+      genre: payload.genre || "",
+      year: payload.year ?? null,
+      notes: payload.notes || "",
+      is_read: Boolean(payload.is_read),
+      updated_at: payload.updated_at || new Date().toISOString(),
+      deleted_at: op.type === "DELETE" ? (payload.deleted_at || new Date().toISOString()) : null
+    };
+
+    try {
+      const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
+        method: "POST",
+        headers: { ...headers, Prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify(row)
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        authFailed = true;
+        saveSession(null);
+        lastErrorMsg = "Sessione scaduta: effettua di nuovo il login cloud.";
+        remaining.push({ ...op, status: "pending" });
+        continue;
+      }
+
+      if (res.status === 409) {
+        remaining.push({ ...op, status: "conflict" });
+        lastErrorMsg = "Conflitto duplicato rilevato sul server su uno o più libri.";
+        continue;
+      }
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        lastErrorMsg = `Sync fallita (${res.status}): ${errText || "errore server"}`;
+        remaining.push({ ...op, attempts: (op.attempts || 0) + 1, last_error: errText });
+        continue;
+      }
+
+      const [saved] = await res.json().catch(() => [null]);
+      const local = state.books.find((b) => b.id === (payload.id || op.book_id));
+      if (local) {
+        if (saved?.updated_at) local.updated_at = saved.updated_at;
+        local.synced_once = true;
+      }
+    } catch (err) {
+      lastErrorMsg = `Errore di rete durante il sync: ${err?.message || err}`;
+      remaining.push({ ...op, attempts: (op.attempts || 0) + 1 });
+    }
+  }
+
+  state.syncQueue = remaining;
+  if (lastErrorMsg) showBanner(lastErrorMsg);
+
+  try {
+    const pullUrl = state.lastSyncedAt
+      ? `${SUPABASE_REST_URL}/books?updated_at=gt.${encodeURIComponent(state.lastSyncedAt)}&order=updated_at.asc`
+      : `${SUPABASE_REST_URL}/books?order=updated_at.asc`;
+    const pullRes = await fetch(pullUrl, { headers });
+
+    if (pullRes.ok) {
+      const remote = await pullRes.json();
+      const map = new Map(state.books.map((b) => [b.id, b]));
+      let maxRemoteTs = state.lastSyncedAt ? Date.parse(state.lastSyncedAt) : 0;
+
+      for (const r of remote) {
+        const loc = map.get(r.id);
+        const rTs = Date.parse(r.updated_at || 0);
+        if (!Number.isNaN(rTs) && rTs > maxRemoteTs) maxRemoteTs = rTs;
+        if (!loc || rTs >= Date.parse(loc.updated_at || 0)) {
+          map.set(r.id, { ...loc, ...r, synced_once: true });
+        }
+      }
+
+      state.books = Array.from(map.values());
+      if (maxRemoteTs > 0) state.lastSyncedAt = new Date(maxRemoteTs).toISOString();
+      if (!lastErrorMsg && state.syncQueue.every((o) => o.status !== "conflict")) hideBanner();
+    }
+  } catch (err) {
+    console.warn("Pull remoto fallito:", err);
+    if (!lastErrorMsg) {
+      showBanner("Sincronizzazione parziale: impossibile scaricare le novità dal cloud.");
+    }
+  }
+
+  saveState();
+  render();
+}
 
     let syncTimer = null;
     function trySyncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
