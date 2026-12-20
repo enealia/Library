@@ -636,6 +636,8 @@
             }
             continue;
           }
+        } else if (res.status === 404) {
+          rcpNotFound = true;
         }
       }
 
