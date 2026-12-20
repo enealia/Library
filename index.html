@@ -198,7 +198,7 @@
         <input id="bookFirstName" type="text" placeholder="Es. Alessandro" autocomplete="given-name" />
 
         <label for="bookLastName">Cognome autore *</label>
-        <input id="bookLastName" type="text" placeholder="Es. Manzoni" required autocomplete="family-name" />
+        <input id="bookLastName" type="text" placeholder="Es. Manzoni" autocomplete="family-name" />
 
         <label for="bookTitle">Titolo *</label>
         <input id="bookTitle" type="text" placeholder="Es. I Promessi Sposi" required />
@@ -657,7 +657,10 @@ $("addBookForm")?.addEventListener("submit", (e) => {
   const is_read = $("bookIsRead").checked;
   const author = [author_first, author_last].filter(Boolean).join(" ");
 
-  if (!author_last || !title) return;
+  if (!author || !title) {
+    showBanner("Inserisci almeno il nome o il cognome dell'autore e il titolo");
+    return;
+  }
 
   const now = new Date().toISOString();
   const book = {
@@ -753,11 +756,15 @@ $("booksTbody").addEventListener("dblclick", (e) => {
   if (next === null || !next.trim()) return;
 
   const trimmed = next.trim();
+  if (field === "title" && !trimmed) return;
+
   const nextFirst = field === "author_first" ? trimmed : (b.author_first || "");
   const nextLast = field === "author_last" ? trimmed : (b.author_last || "");
   const nextAuthor = (field === "author_first" || field === "author_last")
     ? [nextFirst, nextLast].filter(Boolean).join(" ")
     : (b.author || "");
+
+  if ((field === "author_first" || field === "author_last") && !nextAuthor) return;
   const nextTitle = field === "title" ? trimmed : (b.title || "");
   const nextNotes = field === "notes" ? trimmed : (b.notes || "");
 
