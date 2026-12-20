@@ -528,7 +528,8 @@
           notes: op.payload.notes || "",
           is_read: Boolean(op.payload.is_read),
           updated_at: op.payload.updated_at,
-          deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null };
+          deleted_at: op.type === "DELETE" ? (op.payload.deleted_at || new Date().toISOString()) : null
+        };
         try {
           const res = await fetch(`${SUPABASE_REST_URL}/books?on_conflict=id`, {
             method: "POST",
