@@ -31,7 +31,12 @@
     :root[data-theme="dark"] th {background: #1f2923;}
     :root[data-theme="dark"] .modal {background: var(--surface);}
     :root[data-theme="dark"] tr.highlight {background: #2d2a16;}
-
+    :root[data-theme="dark"] label.badge {
+      color: var(--text);
+      background: #141b17;
+      border-color: var(--border);
+    }
+    
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -443,15 +448,13 @@
   tbody.innerHTML = active.map((b) => {
     const first = b.author_first || "";
     const last = b.author_last || getSurname(b);
+    const notesText = b.notes ? escapeHtml(String(b.notes)) : "-";
     return `
       <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
         ${deleteMode ? `<td class="select-col"><input type="checkbox" class="select-delete" ${selectedForDelete.has(b.id) ? "checked" : ""} aria-label="Seleziona per rimuovere" /></td>` : ""}
         <td class="editable" data-field="author_first">${highlightMatch(first, q)}</td>
         <td class="editable" data-field="author_last">${highlightMatch(last, q)}</td>
-        <td class="editable" data-field="title">
-          ${highlightMatch(b.title || "", q)}
-          ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${escapeHtml(b.notes)}</div>` : ""}
-        </td>
+        <td class="editable" data-field="title">${highlightMatch(b.title || "", q)}</td>
         <td>${b.genre ? highlightMatch(b.genre, q) : "—"}</td>
         <td>${b.year ? escapeHtml(String(b.year)) : "—"}</td>
         <td class="editable" data-field="notes">${b.notes ? highlightMatch(b.notes, q) : "—"}</td>
