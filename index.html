@@ -158,7 +158,8 @@
             <th class="select-col" style="display:none; width:42px;">
               <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti" />
             </th>
-            <th data-sort="author">Autore (Nome e Cognome)</th>
+            <th data-sort="author_first">Nome</th>
+            <th data-sort="author_last">Cognome</th>
             <th data-sort="title">Titolo del libro</th>
             <th data-sort="genre" style="width:130px;">Genere</th>
             <th data-sort="year" style="width:95px;">Anno</th>
@@ -411,12 +412,13 @@
   }
   if ($("cancelDeleteModeBtn")) $("cancelDeleteModeBtn").style.display = deleteMode ? "" : "none";
 
-  const colCount = deleteMode ? 6 : 5;
+  const colCount = deleteMode ? 7 : 6;
   const tbody = $("booksTbody");
   tbody.innerHTML = active.map((b) => `
     <tr data-id="${b.id}" class="${b.is_read ? "is-read" : ""} ${b.id === highlightedId ? "highlight" : ""}">
       ${deleteMode ? `<td class="select-col"><input type="checkbox" class="select-delete" ${selectedForDelete.has(b.id) ? "checked" : ""} aria-label="Seleziona per rimuovere" /></td>` : ""}
-      <td class="editable" data-field="author">${highlightMatch(formatAuthor(b), q)}</td>
+      <td class="editable" data-field="author_first">${highlightMatch(first, q)}</td>
+      <td class="editable" data-field="author_last">${highlightMatch(last, q)}</td>
       <td class="editable" data-field="title">
         ${highlightMatch(b.title || "", q)}
         ${b.notes ? `<div class="muted" style="font-size:0.8em; margin-top:2px;">${b.notes}</div>` : ""}
@@ -655,18 +657,25 @@ document.addEventListener("keydown", (e) => {
       const field = td.dataset.field;
       const b = state.books.find((x) => x.id === id);
       if (!b) return;
-      const next = prompt(`Modifica ${field === "author" ? "autore" : "titolo"}:`, b[field]);
-      if (next === null || !next.trim()) return;
-      const nextAuthor = field === "author" ? next.trim() : b.author;
-      const nextTitle = field === "title" ? next.trim() : b.title;
-      if (findDuplicate(nextAuthor, nextTitle, b.id)) {
-        showBanner("Modifica bloccata: esiste già un altro libro con stesso autore e titolo.");
-        return;
-      }
-      b.author = nextAuthor; b.title = nextTitle; b.updated_at = new Date().toISOString();
-      enqueueOp(b, "UPSERT");
-      saveState(); render(); trySyncSoon();
-    });
+      if (e.target.classList.contains("toggle-read")) {
+    const b = state.books.find((x) => x.id === id);
+    if (!b) return;
+    b.is_read = e.target.checked;
+    b.updated_at = new Date().toISOString();
+    enqueueOp(b, "UPSERT");
+    saveState();
+    render();
+    trySyncSoon();
+    return;
+  }
+
+  if (e.target.classList.contains("select-delete")) {
+    if (e.target.checked) selectedForDelete.add(id);
+    else selectedForDelete.delete(id);
+    $("confirmDeleteSelectedBtn").textContent = `Conferma eliminazione (${selectedForDelete.size})`;
+    $("confirmDeleteSelectedBtn").disabled = selectedForDelete.size === 0;
+  }
+  });
 
     $("replaceOpenBtn").addEventListener("click", () => $("replaceModal").classList.add("open"));
     $("replaceCancelBtn").addEventListener("click", () => $("replaceModal").classList.remove("open"));

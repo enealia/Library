@@ -1,4 +1,4 @@
-const CACHE_VERSION = "libreria-pwa-v6";
+const CACHE_VERSION = "libreria-pwa-v7";
 const STATIC_ASSETS = [
   "./",
   "./la-mia-libreria-digitale.html",
