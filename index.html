@@ -172,10 +172,8 @@
     <div class="card table-wrap">
       <table>
         <thead>
-          <th>
-            <th class="select-col" style="display:none; width:42px;">
-              <input type="checkbox" id="selectAllCheckbox" aria-label="Seleziona tutti" />
-            </th>
+          <tr>
+            <th class="select-col" style="display:none;"></th>
             <th data-sort="author_first">Nome</th>
             <th data-sort="author_last">Cognome</th>
             <th data-sort="title">Titolo del libro</th>
@@ -183,7 +181,7 @@
             <th data-sort="year" style="width:95px;">Anno</th>
             <th data-sort="notes" style="width:130px;">Note</th>
             <th data-sort="is_read" style="width:90px;">Letto</th>
-          </th>
+          </tr>
         </thead>
         <tbody id="booksTbody"></tbody>
       </table>
@@ -421,6 +419,20 @@
     if (sortMode === "title-asc" || sortMode === "title-desc") {
       const dir = sortMode === "title-asc" ? 1 : -1;
       return String(a.title || "").localeCompare(String(b.title || ""), "it", { sensitivity: "base" }) * dir;
+    }
+    if (sortMode === "genre-asc" || sortMode === "genre-desc") {
+      const dir = sortMode === "genre-asc" ? 1 : -1;
+      return String(a.genre || "").localeCompare(String(b.genre || ""), "it", { sensitivity: "base" }) * dir;
+    }
+    if (sortMode === "year-asc" || sortMode === "year-desc") {
+      const dir = sortMode === "year-asc" ? 1 : -1;
+      const ya = Number(a.year) || 0;
+      const yb = Number(b.year) || 0;
+      return (ya - yb) * dir;
+    }
+    if (sortMode === "notes-asc" || sortMode === "notes-desc") {
+      const dir = sortMode === "notes-asc" ? 1 : -1;
+      return String(a.notes || "").localeCompare(String(b.notes || ""), "it", { sensitivity: "base" }) * dir;
     }
     if (sortMode === "read-asc") return Number(a.is_read) - Number(b.is_read);
     if (sortMode === "read-desc") return Number(b.is_read) - Number(a.is_read);
