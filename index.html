@@ -629,35 +629,11 @@ document.addEventListener("keydown", (e) => {
     $("confirmDeleteSelectedBtn").disabled = selectedForDelete.size === 0;
 
     $("booksTbody").addEventListener("change", (e) => {
-      if (!e.target.classList.contains("toggle-read")) return;
-      const id = e.target.closest("tr").dataset.id;
-      const b = state.books.find((x) => x.id === id);
-      if (!b) return;
-      b.is_read = e.target.checked;
-      b.updated_at = new Date().toISOString();
-      enqueueOp(b, "UPSERT");
-      saveState(); render(); trySyncSoon();
-    });
+  const tr = e.target.closest("tr");
+  if (!tr) return;
+  const id = tr.dataset.id;
 
-    $("booksTbody").addEventListener("click", (e) => {
-      if (!e.target.classList.contains("del-btn")) return;
-      const id = e.target.closest("tr").dataset.id;
-      const b = state.books.find((x) => x.id === id);
-      if (!b) return;
-      const now = new Date().toISOString();
-      b.deleted_at = now; b.updated_at = now;
-      enqueueOp(b, "DELETE");
-      saveState(); render(); trySyncSoon();
-    });
-
-    $("booksTbody").addEventListener("dblclick", (e) => {
-      const td = e.target.closest("td.editable");
-      if (!td) return;
-      const id = td.closest("tr").dataset.id;
-      const field = td.dataset.field;
-      const b = state.books.find((x) => x.id === id);
-      if (!b) return;
-      if (e.target.classList.contains("toggle-read")) {
+  if (e.target.classList.contains("toggle-read")) {
     const b = state.books.find((x) => x.id === id);
     if (!b) return;
     b.is_read = e.target.checked;
@@ -672,32 +648,100 @@ document.addEventListener("keydown", (e) => {
   if (e.target.classList.contains("select-delete")) {
     if (e.target.checked) selectedForDelete.add(id);
     else selectedForDelete.delete(id);
-    $("confirmDeleteSelectedBtn").textContent = `Conferma eliminazione (${selectedForDelete.size})`;
-    $("confirmDeleteSelectedBtn").disabled = selectedForDelete.size === 0;
+    const btn = $("confirmDeleteSelectedBtn");
+    if (btn) {
+      btn.textContent = `Conferma eliminazione (${selectedForDelete.size})`;
+      btn.disabled = selectedForDelete.size === 0;
+    }
   }
-  });
+});
 
-    $("replaceOpenBtn").addEventListener("click", () => $("replaceModal").classList.add("open"));
-    $("replaceCancelBtn").addEventListener("click", () => $("replaceModal").classList.remove("open"));
-    $("replaceApplyBtn").addEventListener("click", () => {
-      const find = $("findText").value, repl = $("replaceText").value, scope = $("replaceScope").value;
-      if (!find) return;
-      let count = 0, skipped = 0;
-      const now = new Date().toISOString();
-      for (const b of state.books) {
-        if (b.deleted_at) continue;
-        const a = (scope === "author" || scope === "both") ? b.author.split(find).join(repl).trim() : b.author;
-        const t = (scope === "title" || scope === "both") ? b.title.split(find).join(repl).trim() : b.title;
-        if (a === b.author && t === b.title) continue;
-        if (findDuplicate(a, t, b.id)) { skipped++; continue; }
-        b.author = a; b.title = t; b.updated_at = now;
-        enqueueOp(b, "UPSERT"); count++;
-      }
-      saveState(); render(); trySyncSoon();
-      $("replaceModal").classList.remove("open");
-      if (skipped) showBanner(`Sostituzioni: ${count}. Saltate ${skipped} per duplicato.`);
-    });
+$("booksTbody").addEventListener("dblclick", (e) => {
+  const td = e.target.closest("td.editable");
+  if (!td) return;
+  const tr = td.closest("tr");
+  if (!tr) return;
+  const id = tr.dataset.id;
+  const field = td.dataset.field;
+  const b = state.books.find((x) => x.id === id);
+  if (!b) return;
 
+  const currentVal = field === "author_first"
+    ? (b.author_first || "")
+    : field === "author_last"
+      ? (b.author_last || getSurname(b))
+      : (b[field] || "");
+
+  const label = field === "author_first"
+    ? "nome autore"
+    : field === "author_last"
+      ? "cognome autore"
+      : "titolo";
+
+  const next = prompt(`Modifica ${label}:`, currentVal);
+  if (next === null || !next.trim()) return;
+
+  const trimmed = next.trim();
+  const nextFirst = field === "author_first" ? trimmed : (b.author_first || "");
+  const nextLast = field === "author_last" ? trimmed : (b.author_last || "");
+  const nextAuthor = (field === "author_first" || field === "author_last")
+    ? [nextFirst, nextLast].filter(Boolean).join(" ")
+    : (b.author || "");
+  const nextTitle = field === "title" ? trimmed : (b.title || "");
+
+  if (findDuplicate(nextAuthor, nextTitle, b.id)) {
+    showBanner("Modifica bloccata: esiste già un altro libro con stesso autore e titolo.");
+    return;
+  }
+
+  if (field === "author_first") b.author_first = nextFirst;
+  if (field === "author_last") b.author_last = nextLast;
+  b.author = nextAuthor;
+  b.title = nextTitle;
+  b.updated_at = new Date().toISOString();
+
+  enqueueOp(b, "UPSERT");
+  saveState();
+  render();
+  trySyncSoon();
+});
+
+$("replaceOpenBtn").addEventListener("click", () => $("replaceModal").classList.add("open"));
+$("replaceCancelBtn").addEventListener("click", () => $("replaceModal").classList.remove("open"));
+$("replaceApplyBtn").addEventListener("click", () => {
+  const find = $("findText").value;
+  const repl = $("replaceText").value;
+  const scope = $("replaceScope").value;
+  if (!find) return;
+
+  let count = 0;
+  let skipped = 0;
+  const now = new Date().toISOString();
+
+  for (const b of state.books) {
+    if (b.deleted_at) continue;
+    const curAuthor = String(b.author || "");
+    const curTitle = String(b.title || "");
+    const a = (scope === "author" || scope === "both") ? curAuthor.split(find).join(repl).trim() : curAuthor;
+    const t = (scope === "title" || scope === "both") ? curTitle.split(find).join(repl).trim() : curTitle;
+    if (a === curAuthor && t === curTitle) continue;
+    if (findDuplicate(a, t, b.id)) {
+      skipped++;
+      continue;
+    }
+    b.author = a;
+    b.title = t;
+    b.updated_at = now;
+    enqueueOp(b, "UPSERT");
+    count++;
+  }
+
+  saveState();
+  render();
+  trySyncSoon();
+  $("replaceModal").classList.remove("open");
+  if (skipped) showBanner(`Sostituzioni: ${count}. Saltate ${skipped} per duplicato.`);
+});
     $("exportJsonBtn").addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
